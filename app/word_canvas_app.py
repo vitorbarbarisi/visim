@@ -12,7 +12,7 @@ from app_identity import set_app_name
 from audio_service import AudioService
 from canvas_renderer import CanvasRenderer
 from character_tabs_panel import CharacterTabsPanel
-from connection_monitor import ConnectionMonitor
+from connection_monitor import CONNECTED, DISCONNECTED, ConnectionMonitor
 from csv_directory import CsvDirectoryNavigator
 from csv_repository import CsvWordRepository
 from deepseek_client import DeepSeekClient
@@ -83,6 +83,11 @@ class WordCanvasApp:
         self.files = CsvDirectoryNavigator()
 
         self._server_valid = True
+        # Whatever the panels show was fetched from a server that was down or
+        # is no longer the one in the field; the next "connected" reloads it.
+        # Not set at startup, where the first selection already hits the
+        # configured server.
+        self._reload_on_connect = False
         self.connection = ConnectionMonitor(
             ping=lambda: self._server_valid and self.api.ping(),
             on_change=lambda state: self.tasks.post(self._on_connection_change, state),
@@ -194,6 +199,7 @@ class WordCanvasApp:
 
     def _on_server_typed(self, text: str) -> None:
         self.config.set_api_host(text)
+        self._reload_on_connect = True
         self._apply_server(text)
 
     def _apply_server(self, text: str) -> None:
@@ -210,6 +216,19 @@ class WordCanvasApp:
 
     def _on_connection_change(self, state: str) -> None:
         self.server_field.set_state(state)
+        if state == DISCONNECTED:
+            self._reload_on_connect = True
+        elif state == CONNECTED and self._reload_on_connect:
+            self._reload_on_connect = False
+            self._reload_selected_word()
+
+    def _reload_selected_word(self) -> None:
+        """Fetch the open word again, staying on the character tab the user
+        was reading."""
+        if self.selected_word_id is None:
+            return
+        self._select_word(self.selected_word_id,
+                          focus_character=self.web_panel.selected_character())
 
     def _update_title(self) -> None:
         try:

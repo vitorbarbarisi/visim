@@ -114,6 +114,13 @@ class CharacterTabsPanel:
         if self._focus_character is not None and self._focus_character < len(self.notebook.tabs()):
             self.notebook.select(self._focus_character)
 
+    def selected_character(self) -> Optional[int]:
+        """Index of the character tab on screen, or None with no tabs."""
+        try:
+            return self.notebook.index("current")
+        except tk.TclError:
+            return None
+
     def hide(self) -> None:
         if not self.visible:
             return
