@@ -6,11 +6,13 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Dict, List, Optional
 
+import api_host
 from api_client import WordApiClient
 from app_identity import set_app_name
 from audio_service import AudioService
 from canvas_renderer import CanvasRenderer
 from character_tabs_panel import CharacterTabsPanel
+from connection_monitor import ConnectionMonitor
 from csv_directory import CsvDirectoryNavigator
 from csv_repository import CsvWordRepository
 from deepseek_client import DeepSeekClient
@@ -22,6 +24,7 @@ from new_csv_builder import build_word_rows, resolve_new_csv_path
 from new_file_dialog import NewFileDialog
 from scroll_utils import parse_scrollregion, view_bounds
 from sentence_feedback_panel import SentenceFeedbackPanel
+from server_field import ServerField
 from task_runner import TaskRunner
 from top_bar import TopBar
 from user_config import UserConfig
@@ -79,7 +82,15 @@ class WordCanvasApp:
         self.tasks = TaskRunner(self.root)
         self.files = CsvDirectoryNavigator()
 
+        self._server_valid = True
+        self.connection = ConnectionMonitor(
+            ping=lambda: self._server_valid and self.api.ping(),
+            on_change=lambda state: self.tasks.post(self._on_connection_change, state),
+        )
+
         self._build_ui()
+        self._apply_server(self.config.api_host)
+        self.connection.start()
         self._load_words(self.current_csv_path)
         self.renderer.draw_all(self.words_data)
         self.top_bar.set_file(self.current_csv_path)
@@ -102,7 +113,8 @@ class WordCanvasApp:
         )
 
         self.top_bar = TopBar(self.root, on_prev=self._go_previous_file,
-                              on_next=self._go_next_file)
+                              on_next=self._go_next_file,
+                              build_trailing=self._build_server_field)
         self.top_bar.frame.grid(row=0, column=0, sticky=(tk.W, tk.E),
                                 padx=5, pady=(5, 0))
 
@@ -172,6 +184,32 @@ class WordCanvasApp:
         self._bind_word_shortcuts()
         self.root.focus_set()
         self.root.bind("<Configure>", self._on_resize)
+
+    def _build_server_field(self, parent) -> tk.Widget:
+        self.server_field = ServerField(parent, self.config.api_host,
+                                        on_apply=self._on_server_typed)
+        return self.server_field.frame
+
+    # --- word-api connection ---
+
+    def _on_server_typed(self, text: str) -> None:
+        self.config.set_api_host(text)
+        self._apply_server(text)
+
+    def _apply_server(self, text: str) -> None:
+        """Point the client at the typed server and re-test the connection.
+        An unparseable address goes straight to red without a ping."""
+        base = api_host.parse_host(text)
+        self._server_valid = base is not None
+        if base is not None:
+            self.api.set_base_url(base)
+            print(f"word-api: {base}")
+        # With no valid address the ping fails at once, so the dot goes red
+        # through the same path as an unreachable server.
+        self.connection.restart()
+
+    def _on_connection_change(self, state: str) -> None:
+        self.server_field.set_state(state)
 
     def _update_title(self) -> None:
         try:

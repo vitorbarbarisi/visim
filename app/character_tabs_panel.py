@@ -278,7 +278,7 @@ class CharacterTabsPanel:
             text.insert("end", f"{character}\n", "character")
             text.insert("end", "⚠️ Informações da API não disponíveis\n\n", "error")
             text.insert("end",
-                        "Verifique se a API está executando em http://localhost:7998",
+                        f"Verifique se a API está executando em {self.api.base_url}",
                         "info")
 
         try:

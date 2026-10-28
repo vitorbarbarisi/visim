@@ -8,10 +8,24 @@ import requests
 
 class WordApiClient:
     DEFAULT_BASE_URL = "http://localhost:7998"
+    PING_TIMEOUT = 2
 
     def __init__(self, base_url: Optional[str] = None, timeout: float = 5):
         self.base_url = base_url or self.DEFAULT_BASE_URL
         self.timeout = timeout
+
+    def set_base_url(self, base_url: str) -> None:
+        """Point at another word-api (the "Servidor" field in the header)."""
+        self.base_url = base_url.rstrip("/")
+
+    def ping(self) -> bool:
+        """True when the word-api answers its health check."""
+        try:
+            r = requests.get(f"{self.base_url}/word-api/health",
+                             timeout=self.PING_TIMEOUT)
+            return r.status_code == 200
+        except requests.exceptions.RequestException:
+            return False
 
     def _quote(self, term: str) -> str:
         return urllib.parse.quote(term, safe='')

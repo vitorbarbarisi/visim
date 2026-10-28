@@ -31,6 +31,11 @@ class TaskRunner:
 
         threading.Thread(target=runner, daemon=True).start()
 
+    def post(self, callback: Callable[[Any], None], payload: Any = None) -> None:
+        """Deliver `callback(payload)` on the main thread. Safe to call from any
+        thread — for workers TaskRunner did not start itself."""
+        self._queue.put(("done", callback, payload))
+
     def _drain(self) -> None:
         try:
             while True:

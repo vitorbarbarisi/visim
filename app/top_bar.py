@@ -1,4 +1,5 @@
-"""Top bar: previous file, the current file's name, next file.
+"""Top bar: previous file, the current file's name, next file — plus an
+optional trailing widget at the far right (the word-api server field).
 
 Same shape as SentenceFeedbackPanel — the class builds its own frame and
 exposes it, the app decides where to grid it — and the same injected-callback
@@ -27,12 +28,15 @@ FOCUS_COLOR = "blue"
 
 class TopBar:
     def __init__(self, parent, on_prev: Callable[[], None],
-                 on_next: Callable[[], None]):
+                 on_next: Callable[[], None],
+                 build_trailing: Optional[Callable[[tk.Widget], tk.Widget]] = None):
         self.frame = ttk.Frame(parent, relief="solid", borderwidth=1,
                                padding=(8, 6))
         self._on_prev = on_prev
         self._on_next = on_next
         self._build()
+        if build_trailing is not None:
+            self._add_trailing(build_trailing)
 
     def _build(self) -> None:
         # Only the middle column stretches, so the file name stays centred in
@@ -52,6 +56,13 @@ class TopBar:
 
         self.next_button, next_ring = self._make_button(NEXT_LABEL, self._on_next)
         next_ring.grid(row=0, column=2)
+
+    def _add_trailing(self, build: Callable[[tk.Widget], tk.Widget]) -> None:
+        """Grid the caller's widget after "Próximo →", behind a separator, so
+        the prev/next pair keeps flanking the file name."""
+        ttk.Separator(self.frame, orient=tk.VERTICAL).grid(
+            row=0, column=3, sticky=(tk.N, tk.S), padx=(10, 10))
+        build(self.frame).grid(row=0, column=4)
 
     def _frame_background(self) -> str:
         """The bar's own background, so an unfocused ring disappears into it.

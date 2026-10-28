@@ -20,6 +20,9 @@ class UserConfig:
         # on purpose: it must survive switching words and files, not be re-armed
         # per word.
         self.autoplay_audio: bool = False
+        # What the user typed in the header's "Servidor" field: the word-api
+        # lives on another machine of the internal network.
+        self.api_host: str = "localhost"
         self._load()
 
     def _load(self):
@@ -51,6 +54,9 @@ class UserConfig:
             ap = data.get("autoplay_audio")
             if isinstance(ap, bool):
                 self.autoplay_audio = ap
+            host = data.get("api_host")
+            if isinstance(host, str):
+                self.api_host = host.strip()
         except Exception:
             pass
 
@@ -63,6 +69,7 @@ class UserConfig:
                 "sash_left": self.sash_left,
                 "sash_right": self.sash_right,
                 "autoplay_audio": self.autoplay_audio,
+                "api_host": self.api_host,
             }
             with open(self.config_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, indent=2)
@@ -99,6 +106,11 @@ class UserConfig:
     def set_autoplay_audio(self, enabled: bool):
         """Toggle playing the word's audio when the user answers correctly."""
         self.autoplay_audio = bool(enabled)
+        self._save()
+
+    def set_api_host(self, host: str):
+        """Remember the word-api server typed in the header."""
+        self.api_host = (host or "").strip()
         self._save()
 
     def remove_recent(self, path: str):
