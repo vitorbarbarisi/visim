@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """Word Canvas — main orchestrator wiring panels, renderer, and services."""
+import copy
 import os
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -16,6 +17,7 @@ from connection_monitor import CONNECTED, DISCONNECTED, ConnectionMonitor
 from csv_directory import CsvDirectoryNavigator
 from csv_repository import CsvWordRepository
 from deepseek_client import DeepSeekClient
+from edit_history import EditHistory
 from env_loader import read_secret, read_ssl_verify
 from feedback_window import FeedbackWindow
 import focus_ring
@@ -68,7 +70,8 @@ class WordCanvasApp:
         # because selecting a word hands the focus to the Palavra quiz entry —
         # so the focused widget does not describe the ring.
         self._focus_stop = None
-        self.drag_data: Dict = {"x": 0, "y": 0, "item": None}
+        self.drag_data: Dict = {"x": 0, "y": 0, "item": None, "moved": False}
+        self.history = EditHistory()
 
         self.api = WordApiClient()
         self.deepseek = DeepSeekClient(
@@ -187,6 +190,11 @@ class WordCanvasApp:
         for seq in ("<Tab>", "<ISO_Left_Tab>"):
             self.root.bind(seq, self._on_tab_key)
         self._bind_word_shortcuts()
+        # Not a word shortcut: right after a delete nothing is selected, which
+        # is exactly when undo is wanted. Control too, since that is the key
+        # people reach for outside macOS.
+        for seq in ("<Command-z>", "<Control-z>"):
+            self.root.bind(seq, self._on_undo_key)
         self.root.focus_set()
         self.root.bind("<Configure>", self._on_resize)
 
@@ -249,6 +257,8 @@ class WordCanvasApp:
         self.top_bar.set_file(self.current_csv_path)
         # A pending edit points at an item of the file that is going away.
         self.sentence_panel.cancel_edit()
+        # Every undo writes to the open file, so none may outlive it.
+        self.history.clear()
         self._load_words(self.current_csv_path)
         self.renderer.draw_all(self.words_data)
         # The quiz states are keyed by index into words_data, so they belong to
@@ -340,7 +350,7 @@ class WordCanvasApp:
         if word_id is not None:
             char_index = self.renderer.find_character_at(word_id, x, y)
             self._select_word(word_id, focus_character=char_index)
-            self.drag_data = {"x": x, "y": y, "item": word_id}
+            self.drag_data = {"x": x, "y": y, "item": word_id, "moved": False}
         else:
             self._clear_selection()
 
@@ -354,6 +364,11 @@ class WordCanvasApp:
         if dx == 0 and dy == 0:
             return
         word_id = self.drag_data["item"]
+        # Once per drag, on the first real movement: the whole drag is one undo
+        # and a plain click on a word is none.
+        if not self.drag_data["moved"]:
+            self._record_word_change(word_id, 'position')
+            self.drag_data["moved"] = True
         self.renderer.move_word(word_id, dx, dy)
         self.words_data[word_id]['position']['x'] += dx
         self.words_data[word_id]['position']['y'] += dy
@@ -495,6 +510,34 @@ class WordCanvasApp:
             return "break"
         return handler
 
+    def _on_undo_key(self, _event) -> Optional[str]:
+        if self._has_draft_in_field():
+            return None
+        # Mouse still down: the drag would carry on with an index the undo may
+        # just have invalidated.
+        self.drag_data["item"] = None
+        # Same rule as a delete: never leave an edit open on what may have changed.
+        self.sentence_panel.cancel_edit()
+        self.history.undo()
+        if self.selected_word_id is not None:
+            self.scroller.ensure_visible_soon(self.selected_word_id)
+        return "break"
+
+    def _has_draft_in_field(self) -> bool:
+        """True when the focused field holds text the user is still working on,
+        so Cmd+Z must not change the canvas behind it.
+
+        An empty field does not count: Enter leaves the focus in the emptied
+        sentence bar, and undoing that insertion is the obvious next key. The
+        Palavra quiz entry never counts: selecting a word focuses it, so it has
+        the focus nearly all the time.
+        """
+        if (not self._typing_in_text_widget()
+                or self.word_panel.owns_quiz_focus()):
+            return False
+        focus = self.root.focus_get()
+        return not isinstance(focus, tk.Entry) or bool(focus.get())
+
     def _play_audio(self, word_id: int) -> None:
         self.audio.play(self.words_data[word_id]['word'])
 
@@ -577,6 +620,8 @@ class WordCanvasApp:
             'pinyin': '', 'translation': '', 'tonePair': '',
         }
         new_id = len(self.words_data)
+        previous = self.selected_word_id
+        self.history.record(lambda: self._undo_add(new_id, previous))
         self.words_data.append(new_word)
         self.renderer.draw_one(new_id, new_word)
         self._save_words()
@@ -609,12 +654,14 @@ class WordCanvasApp:
         new_size = max(8, min(120, word_data['size'] + delta))
         if new_size == word_data['size']:
             return
+        self._record_word_change(word_id, 'size')
         word_data['size'] = new_size
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
 
     def _toggle_pinyin(self, word_id: int) -> None:
         word_data = self.words_data[word_id]
+        self._record_word_change(word_id, 'hasPinyin')
         word_data['hasPinyin'] = not word_data['hasPinyin']
         if word_data['hasPinyin']:
             self._fetch_word_data(word_id)
@@ -624,6 +671,7 @@ class WordCanvasApp:
 
     def _toggle_translation(self, word_id: int) -> None:
         word_data = self.words_data[word_id]
+        self._record_word_change(word_id, 'hasTranslation')
         word_data['hasTranslation'] = not word_data['hasTranslation']
         if word_data['hasTranslation']:
             self._fetch_word_data(word_id)
@@ -636,10 +684,14 @@ class WordCanvasApp:
             return
         if not (0 <= int(word_id) < len(self.words_data)):
             return
-        try:
-            del self.words_data[word_id]
-        except Exception:
-            return
+        word_data = self.words_data[word_id]
+        quiz_state = self.word_panel.quiz_state(word_id)
+        self.history.record(
+            lambda: self._undo_delete(word_id, word_data, quiz_state))
+        self._remove_word(word_id)
+
+    def _remove_word(self, word_id: int) -> None:
+        del self.words_data[word_id]
         self.selected_word_id = None
         self._focus_stop = None
         # Simplest safe rule: any delete drops a pending edit, rather than
@@ -668,6 +720,11 @@ class WordCanvasApp:
                         if w is word_data), None)
         if word_id is None or word_data['word'] == text:
             return
+        quiz_state = self.word_panel.quiz_state(word_id)
+        self._record_word_change(
+            word_id, 'word', 'pinyin', 'translation', 'tonePair',
+            before_select=lambda: self.word_panel.restore_quiz_state(word_id, quiz_state),
+        )
         word_data['word'] = text
         # Pinyin, translation and tones described the old text.
         word_data['pinyin'] = ''
@@ -679,6 +736,42 @@ class WordCanvasApp:
         self._select_word(word_id)
         if word_data.get('hasPinyin') or word_data.get('hasTranslation'):
             self._fetch_word_data(word_id)
+
+    # --- Undo ---
+
+    def _record_word_change(self, word_id: int, *fields: str,
+                            before_select=None) -> None:
+        """Remember the given fields of a word about to change.
+
+        Only those fields go back, on the same dict: a pinyin fetch landing in
+        the word between the change and its undo must survive, and in-flight
+        callbacks holding the dict must keep pointing at the live word.
+        """
+        word_data = self.words_data[word_id]
+        before = copy.deepcopy({field: word_data[field] for field in fields})
+
+        def undo() -> None:
+            word_data.update(before)
+            self.renderer.redraw_word(word_id, word_data)
+            self._save_words()
+            if before_select is not None:
+                before_select()
+            self._focus_word(word_id)
+
+        self.history.record(undo)
+
+    def _undo_delete(self, word_id: int, word_data: Dict,
+                     quiz_state: Optional[dict]) -> None:
+        self.words_data.insert(word_id, word_data)
+        self.word_panel.on_word_inserted(word_id, quiz_state)
+        self.renderer.draw_all(self.words_data)
+        self._save_words()
+        self._focus_word(word_id)
+
+    def _undo_add(self, word_id: int, previous_selection: Optional[int]) -> None:
+        self._remove_word(word_id)
+        if previous_selection is not None:
+            self._focus_word(previous_selection)
 
     def _fetch_word_data(self, word_id: int) -> None:
         word_data = self.words_data[word_id]

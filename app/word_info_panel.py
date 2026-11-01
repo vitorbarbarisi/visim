@@ -277,6 +277,31 @@ class WordInfoPanel:
             elif self._current_word_id > word_id:
                 self._current_word_id -= 1
 
+    def on_word_inserted(self, word_id: int, state: Optional[dict]) -> None:
+        """Undo of on_word_deleted: open the slot at word_id again and put the
+        word's quiz state back in it."""
+        rekeyed: Dict[int, dict] = {
+            wid + 1 if wid >= word_id else wid: value
+            for wid, value in self._word_states.items()
+        }
+        if state is not None:
+            rekeyed[word_id] = state
+        self._word_states = rekeyed
+
+        if self._current_word_id is not None and self._current_word_id >= word_id:
+            self._current_word_id += 1
+
+    def quiz_state(self, word_id: int) -> Optional[dict]:
+        """A copy of the word's quiz state, for restoring it after an undo."""
+        state = self._word_states.get(word_id)
+        return dict(state) if state is not None else None
+
+    def restore_quiz_state(self, word_id: int, state: Optional[dict]) -> None:
+        if state is None:
+            self._word_states.pop(word_id, None)
+        else:
+            self._word_states[word_id] = state
+
     # ------------------------------------------------------------------ #
     #  Audio on a correct answer: megaphone toggle                        #
     # ------------------------------------------------------------------ #
