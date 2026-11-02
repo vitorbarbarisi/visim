@@ -195,6 +195,8 @@ class WordCanvasApp:
         # people reach for outside macOS.
         for seq in ("<Command-z>", "<Control-z>"):
             self.root.bind(seq, self._on_undo_key)
+        for seq in ("<Command-c>", "<Control-c>"):
+            self.root.bind(seq, self._on_copy_key)
         self.root.focus_set()
         self.root.bind("<Configure>", self._on_resize)
 
@@ -537,6 +539,30 @@ class WordCanvasApp:
             return False
         focus = self.root.focus_get()
         return not isinstance(focus, tk.Entry) or bool(focus.get())
+
+    def _on_copy_key(self, event) -> Optional[str]:
+        # This root binding runs after the field's own class binding, so copying
+        # the word here would overwrite the text the field just copied.
+        if self._focus_has_marked_text():
+            return None
+        return self._word_shortcut(self._copy_word)(event)
+
+    def _focus_has_marked_text(self) -> bool:
+        """True when the focused field has marked text for Cmd+C to copy.
+
+        Disabled Text panes count too: their text can still be marked and copied.
+        """
+        try:
+            focus = self.root.focus_get()
+        except (tk.TclError, KeyError):
+            return False
+        if isinstance(focus, tk.Text):
+            return bool(focus.tag_ranges("sel"))
+        return isinstance(focus, tk.Entry) and focus.selection_present()
+
+    def _copy_word(self, word_id: int) -> None:
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.words_data[word_id]['word'])
 
     def _play_audio(self, word_id: int) -> None:
         self.audio.play(self.words_data[word_id]['word'])
