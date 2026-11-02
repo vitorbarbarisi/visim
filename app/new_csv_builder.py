@@ -29,6 +29,8 @@ def build_word_rows(words: List[str], columns: int = 1,
             'pinyin': '',
             'translation': '',
             'tonePair': '',
+            'correctCount': 0,
+            'syncedConfidence': 0,
         }
         for i, w in enumerate(words)
     ]

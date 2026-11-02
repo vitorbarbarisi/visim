@@ -9,6 +9,7 @@ class CsvWordRepository:
         'word', 'size', 'position_x', 'position_y',
         'has_pinyin', 'has_translation',
         'pinyin', 'translation', 'tone_pair',
+        'correct_count', 'synced_confidence',
     ]
 
     def __init__(self, path: str):
@@ -18,6 +19,9 @@ class CsvWordRepository:
         words: List[Dict] = []
         with open(self.path, 'r', encoding='utf-8') as file:
             reader = csv.DictReader(file)
+            # A file saved before progress existed starts over with everything
+            # visible, whatever its old per-word flags said.
+            legacy = 'correct_count' not in (reader.fieldnames or [])
             for row in reader:
                 word_raw = row.get('word')
                 if not word_raw or (isinstance(word_raw, str) and not word_raw.strip()):
@@ -35,11 +39,13 @@ class CsvWordRepository:
                     'word': _to_str(row.get('word')),
                     'size': size,
                     'position': {'x': position_x, 'y': position_y},
-                    'hasPinyin': _to_bool(row.get('has_pinyin', 'false')),
-                    'hasTranslation': _to_bool(row.get('has_translation', 'false')),
+                    'hasPinyin': legacy or _to_bool(row.get('has_pinyin', 'false')),
+                    'hasTranslation': legacy or _to_bool(row.get('has_translation', 'false')),
                     'pinyin': _to_str(row.get('pinyin')),
                     'translation': _to_str(row.get('translation')),
                     'tonePair': _to_str(row.get('tone_pair')),
+                    'correctCount': _to_count(row.get('correct_count')),
+                    'syncedConfidence': _to_count(row.get('synced_confidence')),
                 })
         return words
 
@@ -61,6 +67,8 @@ class CsvWordRepository:
                     w.get('pinyin', ''),
                     w.get('translation', ''),
                     w.get('tonePair', ''),
+                    w.get('correctCount', 0),
+                    w.get('syncedConfidence', 0),
                 ])
 
 
@@ -72,3 +80,10 @@ def _to_str(value) -> str:
 
 def _to_bool(value) -> bool:
     return str(value).strip().lower() == 'true'
+
+
+def _to_count(value) -> int:
+    try:
+        return max(0, int(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return 0

@@ -4,6 +4,10 @@ from tkinter import font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from chinese_utils import TONE_COLORS
+from word_progress import DOTS_PER_ROUND, dots
+
+ROUND_COLORS = {1: "#1D9E75", 2: "#185FA5"}
+EMPTY_DOT_COLOR = "#c8c8c8"
 
 
 class CanvasRenderer:
@@ -53,6 +57,7 @@ class CanvasRenderer:
             'pinyin_outline_ids': [],
             'translation_text_id': None,
             'translation_outline_ids': [],
+            'progress_ids': [],
             'selection_rect_id': None,
             'data': word_data,
         })
@@ -86,6 +91,7 @@ class CanvasRenderer:
             f"word_{word_id}_pinyin_outline",
             f"word_{word_id}_translation",
             f"word_{word_id}_translation_outline",
+            f"word_{word_id}_progress",
         ):
             self.canvas.move(tag, dx, dy)
         # Keep per-character hit-test coordinates in sync with the visuals;
@@ -102,6 +108,8 @@ class CanvasRenderer:
         word_obj = self.word_objects.get(word_id)
         if not word_obj:
             return
+        # Before the bbox, so the selection ring wraps the dots too.
+        self._draw_progress(word_id, word_obj)
         bbox = self.word_bbox(word_id)
         if not bbox:
             return
@@ -132,6 +140,8 @@ class CanvasRenderer:
             except Exception:
                 pass
             word_obj['selection_rect_id'] = None
+        if word_obj:
+            self._delete_progress(word_obj)
         self.selected_word_id = None
 
     def find_character_at(self, word_id: int, canvas_x: float,
@@ -178,7 +188,7 @@ class CanvasRenderer:
 
     def word_bbox(self, word_id: int) -> Optional[Tuple[int, int, int, int]]:
         """Canvas-coordinate bbox of everything drawn for a word: glyphs, every
-        pinyin syllable, translation.
+        pinyin syllable, translation, and the dots while it is selected.
 
         Excludes the shadow copies and the selection ring, so a caller that
         cares about the ring has to pad for it. Reading `canvas.bbox()` off the
@@ -222,6 +232,7 @@ class CanvasRenderer:
             'pinyin_outline_ids': [],
             'translation_text_id': None,
             'translation_outline_ids': [],
+            'progress_ids': [],
             'selection_rect_id': None,
             'data': word_data,
         }
@@ -231,6 +242,39 @@ class CanvasRenderer:
         if word_data.get('hasTranslation') and word_data.get('translation'):
             self._draw_translation(word_id, x, y + size + 10,
                                    word_data['translation'], int(size * 0.5))
+
+    def _draw_progress(self, word_id: int, word_obj: Dict) -> None:
+        """The row of correct-answer dots under the selected word.
+
+        Sits at a fixed height so it holds still when the translation goes away,
+        moving down only to clear a translation taller than one line.
+        """
+        self._delete_progress(word_obj)
+        word_data = word_obj['data']
+        size = word_data['size']
+        x = word_data['position']['x']
+        y = word_data['position']['y'] + size + 10 + int(size * 0.5)
+        translation_id = word_obj.get('translation_text_id')
+        translation_box = self.canvas.bbox(translation_id) if translation_id else None
+        if translation_box:
+            y = max(y, translation_box[3] + 2)
+
+        round_number, filled = dots(word_data.get('correctCount', 0))
+        diameter = max(6, size // 8)
+        step = diameter + max(2, diameter // 2)
+        left = x - (step * (DOTS_PER_ROUND - 1) + diameter) / 2
+        for index in range(DOTS_PER_ROUND):
+            color = ROUND_COLORS[round_number] if index < filled else EMPTY_DOT_COLOR
+            dot_left = left + index * step
+            word_obj['progress_ids'].append(self.canvas.create_oval(
+                dot_left, y, dot_left + diameter, y + diameter,
+                fill=color, outline="", tags=f"word_{word_id}_progress",
+            ))
+
+    def _delete_progress(self, word_obj: Dict) -> None:
+        for tid in word_obj.get('progress_ids') or []:
+            self.canvas.delete(tid)
+        word_obj['progress_ids'] = []
 
     def _delete_word_visuals(self, word_obj: Dict) -> None:
         ids: List[int] = []
@@ -247,6 +291,7 @@ class CanvasRenderer:
         if word_obj.get('translation_text_id'):
             ids.append(word_obj['translation_text_id'])
         ids.extend(word_obj.get('translation_outline_ids', []) or [])
+        ids.extend(word_obj.get('progress_ids', []) or [])
 
         for tid in ids:
             try:
@@ -278,6 +323,7 @@ class CanvasRenderer:
         extra_ids: List[int] = list(word_obj.get('pinyin_text_ids') or [])
         if word_obj.get('translation_text_id'):
             extra_ids.append(word_obj['translation_text_id'])
+        extra_ids.extend(word_obj.get('progress_ids') or [])
         for tid in extra_ids:
             tb = self.canvas.bbox(tid)
             if tb:

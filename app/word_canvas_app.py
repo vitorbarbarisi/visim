@@ -13,6 +13,7 @@ from app_identity import set_app_name
 from audio_service import AudioService
 from canvas_renderer import CanvasRenderer
 from character_tabs_panel import CharacterTabsPanel
+from confidence_sync import ConfidenceSync
 from connection_monitor import CONNECTED, DISCONNECTED, ConnectionMonitor
 from csv_directory import CsvDirectoryNavigator
 from csv_repository import CsvWordRepository
@@ -32,7 +33,10 @@ from top_bar import TopBar
 from user_config import UserConfig
 from viewport_scroller import ViewportScroller
 from webview_launcher import WebviewLauncher
+from word_enricher import WordEnricher
 from word_info_panel import WordInfoPanel
+from word_info_parser import apply_word_info
+from word_progress import register_correct
 
 
 APP_NAME = "Visim"
@@ -84,6 +88,11 @@ class WordCanvasApp:
         self.webview = WebviewLauncher()
         self.tasks = TaskRunner(self.root)
         self.files = CsvDirectoryNavigator()
+        self.enricher = WordEnricher(self.api.fetch_word_info, self.tasks,
+                                     schedule=self.root.after,
+                                     on_fetched=self._on_word_fetched)
+        self.confidence = ConfidenceSync(self.api, self.tasks,
+                                         on_synced=self._on_confidence_synced)
 
         self._server_valid = True
         # Whatever the panels show was fetched from a server that was down or
@@ -102,6 +111,7 @@ class WordCanvasApp:
         self._load_words(self.current_csv_path)
         self.renderer.draw_all(self.words_data)
         self.top_bar.set_file(self.current_csv_path)
+        self._start_background_sync()
         # after_idle: selecting a word inserts the side panels into the paned
         # window, which must not race the very first layout pass.
         self.root.after_idle(self._select_first_word)
@@ -134,6 +144,7 @@ class WordCanvasApp:
         self.word_panel = WordInfoPanel(
             self.main_paned, self.api, self.config, self.tasks, self.audio,
             on_related_double_click=self.add_word_to_canvas,
+            on_word_correct=self._on_word_correct,
         )
 
         canvas_frame = ttk.Frame(self.main_paned)
@@ -228,9 +239,12 @@ class WordCanvasApp:
         self.server_field.set_state(state)
         if state == DISCONNECTED:
             self._reload_on_connect = True
-        elif state == CONNECTED and self._reload_on_connect:
-            self._reload_on_connect = False
-            self._reload_selected_word()
+        elif state == CONNECTED:
+            self.enricher.retry_now()
+            self.confidence.sync_pending(self.words_data)
+            if self._reload_on_connect:
+                self._reload_on_connect = False
+                self._reload_selected_word()
 
     def _reload_selected_word(self) -> None:
         """Fetch the open word again, staying on the character tab the user
@@ -266,6 +280,7 @@ class WordCanvasApp:
         # The quiz states are keyed by index into words_data, so they belong to
         # the file that is going away, not to whatever word now sits at index 0.
         self.word_panel.reset_word_states()
+        self._start_background_sync()
         self._select_first_word()
 
     def _new_csv(self) -> None:
@@ -305,6 +320,10 @@ class WordCanvasApp:
         # only this file): stay put rather than reloading what is already open.
         if path:
             self._open_csv(path)
+
+    def _start_background_sync(self) -> None:
+        self.enricher.start(self.words_data)
+        self.confidence.sync_pending(self.words_data)
 
     def _load_words(self, path: str) -> None:
         self.current_csv_path = os.path.abspath(path)
@@ -591,6 +610,7 @@ class WordCanvasApp:
     def _clear_selection(self) -> None:
         self.renderer.clear_selection()
         self.selected_word_id = None
+        self.word_panel.release_current_word()
         self._focus_stop = None
 
     def _select_first_word(self) -> None:
@@ -644,6 +664,7 @@ class WordCanvasApp:
             'position': {'x': x, 'y': y},
             'hasPinyin': False, 'hasTranslation': False,
             'pinyin': '', 'translation': '', 'tonePair': '',
+            'correctCount': 0, 'syncedConfidence': 0,
         }
         new_id = len(self.words_data)
         previous = self.selected_word_id
@@ -742,13 +763,13 @@ class WordCanvasApp:
         )
 
     def _replace_word_text(self, word_data: Dict, text: str) -> None:
-        word_id = next((i for i, w in enumerate(self.words_data)
-                        if w is word_data), None)
+        word_id = self._index_of(word_data)
         if word_id is None or word_data['word'] == text:
             return
         quiz_state = self.word_panel.quiz_state(word_id)
         self._record_word_change(
             word_id, 'word', 'pinyin', 'translation', 'tonePair',
+            'hasPinyin', 'hasTranslation', 'correctCount', 'syncedConfidence',
             before_select=lambda: self.word_panel.restore_quiz_state(word_id, quiz_state),
         )
         word_data['word'] = text
@@ -756,12 +777,16 @@ class WordCanvasApp:
         word_data['pinyin'] = ''
         word_data['translation'] = ''
         word_data['tonePair'] = ''
+        # So was the progress: this is a new word to learn, shown in full.
+        word_data['hasPinyin'] = True
+        word_data['hasTranslation'] = True
+        word_data['correctCount'] = 0
+        word_data['syncedConfidence'] = 0
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
         self.word_panel.on_word_edited(word_id)
         self._select_word(word_id)
-        if word_data.get('hasPinyin') or word_data.get('hasTranslation'):
-            self._fetch_word_data(word_id)
+        self._fetch_word_data(word_id)
 
     # --- Undo ---
 
@@ -804,76 +829,38 @@ class WordCanvasApp:
         word = word_data['word']
 
         def done(info):
-            if not (0 <= word_id < len(self.words_data)):
-                return
-            if self.words_data[word_id].get('word') != word:
-                return  # word at this id changed while the fetch was in flight
-
-            pinyin_value = _extract_pinyin(info)
-            translation_value = _extract_translation(info)
-            tone_pair_value = _extract_tone_pair(info)
-
-            if pinyin_value:
-                word_data['pinyin'] = pinyin_value
-            else:
-                print(f"word-api sem pinyin para: {word}")
-            if translation_value:
-                word_data['translation'] = translation_value
-            else:
-                print(f"word-api sem tradução para: {word}")
-            if tone_pair_value:
-                word_data['tonePair'] = tone_pair_value
-
-            self.renderer.redraw_word(word_id, word_data)
-            self._save_words()
+            if word_data['word'] == word:  # not rewritten while the fetch was in flight
+                self._on_word_fetched(word_data, info)
 
         self.tasks.submit(lambda: self.api.fetch_word_info(word), done)
 
+    def _on_word_fetched(self, word_data: Dict, info: Optional[Dict]) -> None:
+        word_id = self._index_of(word_data)
+        if word_id is None:
+            return  # deleted, or its file was closed, while the fetch was in flight
+        apply_word_info(word_data, info)
+        self.renderer.redraw_word(word_id, word_data)
+        self._save_words()
 
-def _extract_pinyin(info: Optional[Dict]) -> Optional[str]:
-    if not isinstance(info, dict):
-        return None
-    if 'pinyin' in info:
-        raw = info.get('pinyin')
-        if isinstance(raw, list):
-            return ' '.join(str(x) for x in raw if x)
-        if raw is not None:
-            return str(raw).strip()
-    if 'pinyin_with_tone_marks' in info:
-        return str(info.get('pinyin_with_tone_marks') or '').strip()
-    if 'pinyin_tone_marks' in info:
-        return str(info.get('pinyin_tone_marks') or '').strip()
-    return None
+    def _index_of(self, word_data: Dict) -> Optional[int]:
+        return next((i for i, w in enumerate(self.words_data)
+                     if w is word_data), None)
 
+    # --- Training progress ---
 
-def _extract_translation(info: Optional[Dict]) -> Optional[str]:
-    if not isinstance(info, dict):
-        return None
-    raw = (info.get('translation')
-           or info.get('translations')
-           or info.get('english')
-           or info.get('meaning'))
-    if raw is None:
-        return None
-    if isinstance(raw, list):
-        seen: List[str] = []
-        for item in raw:
-            s = str(item).strip()
-            if s and s not in seen:
-                seen.append(s)
-        return '; '.join(seen)
-    return str(raw).strip()
+    def _on_word_correct(self, word_id: int) -> None:
+        word_data = self.words_data[word_id]
+        register_correct(word_data)
+        self.renderer.redraw_word(word_id, word_data)
+        self._save_words()
+        self.confidence.sync_pending(self.words_data)
 
-
-def _extract_tone_pair(info: Optional[Dict]) -> Optional[str]:
-    if not isinstance(info, dict):
-        return None
-    raw = (info.get('tone_pairs') or info.get('tone_pair')
-           or info.get('tonePairs') or info.get('tonepair'))
-    if raw is None:
-        return None
-    filtered = ''.join(ch for ch in str(raw).strip() if ch in '12345')
-    return filtered[:4] if filtered else ''
+    def _on_confidence_synced(self, word_data: Dict, level: int) -> None:
+        word_id = self._index_of(word_data)
+        if word_id is None:
+            return  # its file was closed; the next open sends the level again
+        self._save_words()
+        self.word_panel.set_confidence(word_id, level)
 
 
 def main():

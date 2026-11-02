@@ -46,6 +46,18 @@ class WordApiClient:
             print(f"Error fetching data for word {word}: {e}")
             return None
 
+    def update_confidence(self, word: str, level: int) -> bool:
+        """True when the word-api accepted the new confidence level."""
+        url = f"{self.base_url}/word-api/{self._quote(word)}"
+        try:
+            r = requests.patch(url, json={"confidence_level": level},
+                               timeout=self.timeout)
+            r.raise_for_status()
+            return True
+        except requests.exceptions.RequestException as e:
+            print(f"Error updating confidence for word {word}: {e}")
+            return False
+
     def search(self, query: str) -> List[Dict]:
         """Search words by character, pinyin or translation term."""
         url = f"{self.base_url}/word-api/search?q={self._quote(query)}"

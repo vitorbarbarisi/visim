@@ -8,13 +8,15 @@ from chinese_utils import is_chinese_char
 
 class WordInfoPanel:
     def __init__(self, paned: ttk.PanedWindow, api_client, config, tasks, audio,
-                 on_related_double_click: Callable[[str], None]):
+                 on_related_double_click: Callable[[str], None],
+                 on_word_correct: Callable[[int], None]):
         self.paned = paned
         self.api = api_client
         self.config = config
         self.tasks = tasks
         self.audio = audio
         self.on_related_double_click = on_related_double_click
+        self.on_word_correct = on_word_correct
 
         self.frame = ttk.Frame(paned, relief="solid", borderwidth=1)
         self.visible = False
@@ -56,6 +58,7 @@ class WordInfoPanel:
 
         self.labels: Dict[str, ttk.Label] = {}
         self._word_error = False
+        self._quiz_answered = False
         self._pinyin_visible = False
         self._pinyin_value = ""
         self._current_word: Optional[str] = None  # the correct answer for the Palavra quiz
@@ -134,7 +137,7 @@ class WordInfoPanel:
     # ------------------------------------------------------------------ #
 
     def _on_word_confirm(self) -> None:
-        if self._current_word is None:
+        if self._current_word is None or self._quiz_answered:
             return
         typed = self.word_edit_var.get().strip()
         if not typed:
@@ -146,6 +149,8 @@ class WordInfoPanel:
             self._persist_word_state(typed_text=typed, error=True, confirmed=False)
 
     def _on_word_entry_changed(self, _event=None) -> None:
+        if self._quiz_answered:
+            return
         if self._word_error:
             self._clear_word_error()
         self._persist_word_state(
@@ -176,6 +181,7 @@ class WordInfoPanel:
     def _enter_word_edit_mode(self, restore_state: Optional[dict] = None) -> None:
         """Show the editable Palavra entry (the quiz state), blank by default
         or restored to whatever the user had left it at for this word."""
+        self._quiz_answered = False
         self.word_display_label.pack_forget()
         # Both buttons are forgotten before being repacked: pack() appends, and
         # re-packing an already-managed widget keeps its old slot — so forgetting
@@ -205,6 +211,11 @@ class WordInfoPanel:
     def _render_confirmed_label(self, pinyin_visible: bool) -> None:
         """Show the static Palavra label with the given pinyin visibility."""
         self._word_error = False
+        self._quiz_answered = True
+        # A hidden entry keeps the focus and its key events otherwise: another
+        # Enter would count a second answer.
+        if self.owns_quiz_focus():
+            self.frame.winfo_toplevel().focus_set()
         self.word_entry.pack_forget()
         self.word_confirm_btn.pack_forget()
         self.audio_toggle_btn.pack_forget()
@@ -225,6 +236,8 @@ class WordInfoPanel:
             confirmed=True, typed_text=self._current_word, error=False,
             pinyin_visible=True,
         )
+        if self._current_word_id is not None:
+            self.on_word_correct(self._current_word_id)
         # Only here, never in _render_confirmed_label: that one also runs when
         # revisiting an already-answered word, which is not a new correct answer.
         if self.config.autoplay_audio and self._current_word:
@@ -239,6 +252,15 @@ class WordInfoPanel:
         """
         self._word_states = {}
         self._current_word_id = None
+
+    def release_current_word(self) -> None:
+        """Nothing is selected any more, so coming back to this word is a new
+        attempt at it."""
+        self._current_word_id = None
+
+    def set_confidence(self, word_id: int, level: int) -> None:
+        if word_id == self._current_word_id:
+            self.labels["confidence"].config(text=str(level))
 
     def owns_quiz_focus(self) -> bool:
         """True when the keyboard focus sits in the Palavra quiz entry.
@@ -386,6 +408,12 @@ class WordInfoPanel:
         self._focus_character = focus_character
 
         self._current_word = word
+        # Coming back from another word is a new attempt. The same word loading
+        # again (a reconnect, a click to drag it) still stands answered.
+        if word_id != self._current_word_id:
+            state = self._word_states.get(word_id)
+            if state and state.get('confirmed'):
+                del self._word_states[word_id]
         self._current_word_id = word_id
         state = self._word_states.get(word_id) if word_id is not None else None
         if state and state.get('confirmed'):
