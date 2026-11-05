@@ -3,20 +3,24 @@ from typing import Dict, List, Optional
 
 
 def apply_word_info(word_data: Dict, info: Optional[Dict]) -> None:
-    """Copy whatever the response has into the word, keeping the rest."""
+    """Copy whatever the response has into the word, keeping the rest.
+
+    A field the user edited by hand is kept too: the server may not have that
+    edit (it was offline, or this response left before the edit reached it).
+    """
     word = word_data['word']
     pinyin_value = extract_pinyin(info)
     translation_value = extract_translation(info)
     tone_pair_value = extract_tone_pair(info)
 
-    if pinyin_value:
-        word_data['pinyin'] = pinyin_value
-    else:
+    if not pinyin_value:
         print(f"word-api sem pinyin para: {word}")
-    if translation_value:
-        word_data['translation'] = translation_value
-    else:
+    elif not word_data.get('pinyinEdited'):
+        word_data['pinyin'] = pinyin_value
+    if not translation_value:
         print(f"word-api sem tradução para: {word}")
+    elif not word_data.get('translationEdited'):
+        word_data['translation'] = translation_value
     if tone_pair_value:
         word_data['tonePair'] = tone_pair_value
 

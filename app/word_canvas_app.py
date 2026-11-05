@@ -5,7 +5,7 @@ import copy
 import os
 import tkinter as tk
 from tkinter import messagebox, ttk
-from typing import Dict, List, Optional
+from typing import Dict, List, NamedTuple, Optional
 
 import api_host
 from api_client import WordApiClient
@@ -40,6 +40,17 @@ from word_progress import register_correct
 
 
 APP_NAME = "Visim"
+
+
+class EditableField(NamedTuple):
+    """A word's text field the user can correct, and the flags that go with it."""
+    value: str
+    visible: str
+    edited: str
+
+
+PINYIN_FIELD = EditableField('pinyin', 'hasPinyin', 'pinyinEdited')
+TRANSLATION_FIELD = EditableField('translation', 'hasTranslation', 'translationEdited')
 
 
 class WordCanvasApp:
@@ -433,6 +444,10 @@ class WordCanvasApp:
         menu.add_separator()
         menu.add_command(label=_label("Editar", False),
                          command=lambda: self._edit_word(word_id))
+        menu.add_command(label=_label("Editar Pinyin", False),
+                         command=lambda: self._edit_word_field(word_id, PINYIN_FIELD))
+        menu.add_command(label=_label("Editar Tradução", False),
+                         command=lambda: self._edit_word_field(word_id, TRANSLATION_FIELD))
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -665,6 +680,7 @@ class WordCanvasApp:
             'hasPinyin': False, 'hasTranslation': False,
             'pinyin': '', 'translation': '', 'tonePair': '',
             'correctCount': 0, 'syncedConfidence': 0,
+            'pinyinEdited': False, 'translationEdited': False,
         }
         new_id = len(self.words_data)
         previous = self.selected_word_id
@@ -770,6 +786,7 @@ class WordCanvasApp:
         self._record_word_change(
             word_id, 'word', 'pinyin', 'translation', 'tonePair',
             'hasPinyin', 'hasTranslation', 'correctCount', 'syncedConfidence',
+            'pinyinEdited', 'translationEdited',
             before_select=lambda: self.word_panel.restore_quiz_state(word_id, quiz_state),
         )
         word_data['word'] = text
@@ -782,11 +799,59 @@ class WordCanvasApp:
         word_data['hasTranslation'] = True
         word_data['correctCount'] = 0
         word_data['syncedConfidence'] = 0
+        # Hand edits described the old text too: the server speaks for the new one.
+        word_data['pinyinEdited'] = False
+        word_data['translationEdited'] = False
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
         self.word_panel.on_word_edited(word_id)
         self._select_word(word_id)
         self._fetch_word_data(word_id)
+
+    def _edit_word_field(self, word_id: int, field: EditableField) -> None:
+        """Load one of the item's fields into the bottom bar; Enter saves it back.
+
+        Like _edit_word, the callback holds the dict rather than the index.
+        """
+        word_data = self.words_data[word_id]
+        self.sentence_panel.start_edit(
+            word_data[field.value],
+            lambda text: self._replace_word_field(word_data, field, text),
+        )
+
+    def _replace_word_field(self, word_data: Dict, field: EditableField,
+                            text: str) -> None:
+        """Save a hand edit here and on the word-api. The word itself is the
+        same, so its progress and quiz state stand."""
+        word_id = self._index_of(word_data)
+        if word_id is None or word_data[field.value] == text:
+            return
+        word = word_data['word']
+        previous = word_data[field.value]
+
+        def push_previous() -> None:
+            if previous:
+                self._push_word_field(word_data, word, field, previous)
+
+        self._record_word_change(word_id, field.value, field.visible, field.edited,
+                                 before_select=push_previous)
+        word_data[field.value] = text
+        word_data[field.edited] = True
+        word_data[field.visible] = True  # a hidden edit would look like nothing happened
+        self.renderer.redraw_word(word_id, word_data)
+        self._save_words()
+        self._push_word_field(word_data, word, field, text)
+
+    def _push_word_field(self, word_data: Dict, word: str,
+                         field: EditableField, value: str) -> None:
+        """Send a field to the word-api, then refresh the panel if it shows this
+        word. Only then: a GET racing the PATCH could bring back the old value."""
+        def done(updated: Optional[Dict]) -> None:
+            if updated is not None and self._index_of(word_data) == self.selected_word_id:
+                self._reload_selected_word()
+
+        self.tasks.submit(
+            lambda: self.api.update_word(word, {field.value: value}), done)
 
     # --- Undo ---
 

@@ -48,15 +48,18 @@ class WordApiClient:
 
     def update_confidence(self, word: str, level: int) -> bool:
         """True when the word-api accepted the new confidence level."""
+        return self.update_word(word, {"confidence_level": level}) is not None
+
+    def update_word(self, word: str, fields: Dict) -> Optional[Dict]:
+        """Change only the given fields; the updated word, or None on failure."""
         url = f"{self.base_url}/word-api/{self._quote(word)}"
         try:
-            r = requests.patch(url, json={"confidence_level": level},
-                               timeout=self.timeout)
+            r = requests.patch(url, json=fields, timeout=self.timeout)
             r.raise_for_status()
-            return True
-        except requests.exceptions.RequestException as e:
-            print(f"Error updating confidence for word {word}: {e}")
-            return False
+            return r.json()
+        except (requests.exceptions.RequestException, ValueError) as e:
+            print(f"Error updating {sorted(fields)} for word {word}: {e}")
+            return None
 
     def search(self, query: str) -> List[Dict]:
         """Search words by character, pinyin or translation term."""

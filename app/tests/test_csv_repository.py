@@ -55,6 +55,24 @@ class CsvRepositoryTest(unittest.TestCase):
                     'hasPinyin': True, 'hasTranslation': True}])
         self.assertEqual(repo.load()[0]['correctCount'], 0)
 
+    def test_file_without_edit_columns_reads_as_not_edited(self):
+        self._write(LEGACY)
+        word = CsvWordRepository(self.path).load()[0]
+        self.assertFalse(word['pinyinEdited'])
+        self.assertFalse(word['translationEdited'])
+
+    def test_edit_flags_survive_a_round_trip(self):
+        self._write(LEGACY)
+        repo = CsvWordRepository(self.path)
+        words = repo.load()
+        words[0].update(pinyin='zhe yang', pinyinEdited=True)
+        repo.save(words)
+
+        word = repo.load()[0]
+        self.assertEqual(word['pinyin'], 'zhe yang')
+        self.assertTrue(word['pinyinEdited'])
+        self.assertFalse(word['translationEdited'])
+
 
 if __name__ == '__main__':
     unittest.main()

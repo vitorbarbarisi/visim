@@ -10,6 +10,7 @@ class CsvWordRepository:
         'has_pinyin', 'has_translation',
         'pinyin', 'translation', 'tone_pair',
         'correct_count', 'synced_confidence',
+        'pinyin_edited', 'translation_edited',
     ]
 
     def __init__(self, path: str):
@@ -46,6 +47,8 @@ class CsvWordRepository:
                     'tonePair': _to_str(row.get('tone_pair')),
                     'correctCount': _to_count(row.get('correct_count')),
                     'syncedConfidence': _to_count(row.get('synced_confidence')),
+                    'pinyinEdited': _to_bool(row.get('pinyin_edited')),
+                    'translationEdited': _to_bool(row.get('translation_edited')),
                 })
         return words
 
@@ -69,6 +72,8 @@ class CsvWordRepository:
                     w.get('tonePair', ''),
                     w.get('correctCount', 0),
                     w.get('syncedConfidence', 0),
+                    str(w.get('pinyinEdited', False)).lower(),
+                    str(w.get('translationEdited', False)).lower(),
                 ])
 
 
