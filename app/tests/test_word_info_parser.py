@@ -1,6 +1,6 @@
 import unittest
 
-from word_info_parser import apply_word_info
+from word_info_parser import apply_committed_edit, apply_word_info
 
 INFO = {'pinyin': 'zhè yàng', 'translation': 'assim', 'tone_pair': 44}
 
@@ -31,6 +31,26 @@ class ApplyWordInfoTest(unittest.TestCase):
         apply_word_info(word, INFO)
         self.assertEqual(word['translation'], 'old')
         self.assertEqual(word['pinyin'], 'zhè yàng')
+
+
+class ApplyCommittedEditTest(unittest.TestCase):
+    def test_overrides_an_earlier_hand_edit(self):
+        word = _word(pinyinEdited=True)
+        apply_committed_edit(word, {'pinyin': 'zhè yang', 'tone_pair': 45})
+        self.assertEqual(word['pinyin'], 'zhè yang')
+        self.assertFalse(word['pinyinEdited'])
+        self.assertEqual(word['tonePair'], '45')
+
+    def test_leaves_fields_outside_the_commit_alone(self):
+        word = _word(translationEdited=True)
+        apply_committed_edit(word, {'pinyin': 'x'})
+        self.assertEqual(word['translation'], 'old')
+        self.assertTrue(word['translationEdited'])
+
+    def test_confidence_alone_changes_nothing_on_the_canvas(self):
+        word = _word()
+        apply_committed_edit(word, {'confidence_level': 2})
+        self.assertEqual(word, _word())
 
 
 if __name__ == '__main__':

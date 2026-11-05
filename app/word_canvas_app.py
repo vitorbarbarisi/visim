@@ -33,9 +33,11 @@ from top_bar import TopBar
 from user_config import UserConfig
 from viewport_scroller import ViewportScroller
 from webview_launcher import WebviewLauncher
+from word_edit_committer import WordEditCommitter
+from word_edits import PendingEdits
 from word_enricher import WordEnricher
 from word_info_panel import WordInfoPanel
-from word_info_parser import apply_word_info
+from word_info_parser import apply_committed_edit, apply_word_info
 from word_progress import register_correct
 
 
@@ -154,8 +156,10 @@ class WordCanvasApp:
 
         self.word_panel = WordInfoPanel(
             self.main_paned, self.api, self.config, self.tasks, self.audio,
+            PendingEdits(), WordEditCommitter(self.api, self.tasks),
             on_related_double_click=self.add_word_to_canvas,
             on_word_correct=self._on_word_correct,
+            on_words_updated=self._on_words_updated,
         )
 
         canvas_frame = ttk.Frame(self.main_paned)
@@ -906,6 +910,18 @@ class WordCanvasApp:
         apply_word_info(word_data, info)
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
+
+    def _on_words_updated(self, changes: Dict[str, Dict]) -> None:
+        """Edits committed from the related-words table reach the same words here."""
+        touched = False
+        for word_id, word_data in enumerate(self.words_data):
+            changed = changes.get(word_data['word'])
+            if changed:
+                apply_committed_edit(word_data, changed)
+                self.renderer.redraw_word(word_id, word_data)
+                touched = True
+        if touched:
+            self._save_words()
 
     def _index_of(self, word_data: Dict) -> Optional[int]:
         return next((i for i, w in enumerate(self.words_data)

@@ -25,6 +25,23 @@ def apply_word_info(word_data: Dict, info: Optional[Dict]) -> None:
         word_data['tonePair'] = tone_pair_value
 
 
+def apply_committed_edit(word_data: Dict, changed: Dict) -> None:
+    """Take fields the user just committed to the server.
+
+    Unlike apply_word_info this overrides an earlier hand edit: the new value is
+    the newer one, and with the server holding it there is nothing left to keep.
+    """
+    if 'pinyin' in changed:
+        word_data['pinyin'] = changed['pinyin']
+        word_data['pinyinEdited'] = False
+    if 'translation' in changed:
+        word_data['translation'] = changed['translation']
+        word_data['translationEdited'] = False
+    tone_pair_value = extract_tone_pair(changed)
+    if tone_pair_value:
+        word_data['tonePair'] = tone_pair_value
+
+
 def extract_pinyin(info: Optional[Dict]) -> Optional[str]:
     if not isinstance(info, dict):
         return None

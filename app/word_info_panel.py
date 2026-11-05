@@ -4,12 +4,17 @@ from tkinter import ttk
 from typing import Callable, Dict, Optional
 
 from chinese_utils import is_chinese_char
+from editable_tree import WORD_ROW_TAG
+from related_words_editing import RelatedWordsEditing
+from word_edits import CONFIDENCE, PINYIN, TRANSLATION
 
 
 class WordInfoPanel:
     def __init__(self, paned: ttk.PanedWindow, api_client, config, tasks, audio,
+                 pending_edits, edit_committer,
                  on_related_double_click: Callable[[str], None],
-                 on_word_correct: Callable[[int], None]):
+                 on_word_correct: Callable[[int], None],
+                 on_words_updated: Callable[[Dict[str, Dict]], None]):
         self.paned = paned
         self.api = api_client
         self.config = config
@@ -17,6 +22,9 @@ class WordInfoPanel:
         self.audio = audio
         self.on_related_double_click = on_related_double_click
         self.on_word_correct = on_word_correct
+        self.on_words_updated = on_words_updated
+        self._pending_edits = pending_edits
+        self._edit_committer = edit_committer
 
         self.frame = ttk.Frame(paned, relief="solid", borderwidth=1)
         self.visible = False
@@ -114,9 +122,18 @@ class WordInfoPanel:
 
         related = ttk.LabelFrame(content, text="Palavras Relacionadas", padding=10)
         related.pack(fill="both", expand=True)
+        self.related_editing = RelatedWordsEditing(
+            related, self._pending_edits, self._edit_committer,
+            on_saved=self._on_related_saved,
+        )
+        # Packed before the notebook so a short panel squeezes the table, not it.
+        self.related_editing.bar.frame.pack(side="bottom", fill="x", pady=(8, 0))
         self.notebook = ttk.Notebook(related)
         self.notebook.pack(fill="both", expand=True)
+        self.notebook.bind("<<NotebookTabChanged>>",
+                           lambda _e: self.related_editing.close_editors())
         self.trees: Dict[str, ttk.Treeview] = {}
+        self._details_list_translations = False
 
         self._show_placeholder()
 
@@ -450,6 +467,7 @@ class WordInfoPanel:
             self.labels["calls"].config(text=str(info.get('calls', 'N/A')))
             self.labels["confidence"].config(text=str(info.get('confidence_level', 'N/A')))
             translations = info.get('translations') or []
+            self._details_list_translations = bool(translations)
             if not translations:
                 primary = info.get('translation', '')
                 translations = [primary] if primary else []
@@ -465,7 +483,7 @@ class WordInfoPanel:
 
         for tab_id in self.notebook.tabs():
             self.notebook.forget(tab_id)
-        self.trees.clear()
+        self._forget_trees()
 
         for ch in list(word):
             if is_chinese_char(ch):
@@ -478,11 +496,30 @@ class WordInfoPanel:
     def _reset_tabs(self, loading_text: Optional[str] = None) -> None:
         for tab_id in self.notebook.tabs():
             self.notebook.forget(tab_id)
-        self.trees.clear()
+        self._forget_trees()
         if loading_text:
             placeholder = ttk.Frame(self.notebook)
             self.notebook.add(placeholder, text="…")
             ttk.Label(placeholder, text=loading_text).pack(pady=20)
+
+    def _forget_trees(self) -> None:
+        self.related_editing.forget_trees()
+        self.trees.clear()
+
+    def _on_related_saved(self, changes: Dict[str, Dict]) -> None:
+        """Show committed values in Detalhes without a GET, which would bump the
+        word's calls counter."""
+        changed = changes.get(self._current_word)
+        if changed:
+            if PINYIN in changed:
+                self._pinyin_value = changed[PINYIN]
+                self._refresh_pinyin_label()
+            if CONFIDENCE in changed:
+                self.labels["confidence"].config(text=str(changed[CONFIDENCE]))
+            # A translations list comes from a table this edit doesn't touch.
+            if TRANSLATION in changed and not self._details_list_translations:
+                self.labels["translations"].config(text=changed[TRANSLATION])
+        self.on_words_updated(changes)
 
     def _show_search_results(self, term: str) -> None:
         self._request_seq += 1
@@ -498,7 +535,7 @@ class WordInfoPanel:
 
         for tab_id in self.notebook.tabs():
             self.notebook.forget(tab_id)
-        self.trees.clear()
+        self._forget_trees()
         self._search_results = []
 
         tab = ttk.Frame(self.notebook)
@@ -689,11 +726,11 @@ class WordInfoPanel:
         tree.column("confidence", width=80, anchor="center")
 
         scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
         tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
         tree.bind("<Double-Button-1>", self._on_related_double_click)
+        self.related_editing.attach(tree, on_yview=scrollbar.set)
         self.trees[character] = tree
         tree.insert("", "end", text="Carregando…", values=("", "", "", ""))
 
@@ -714,6 +751,7 @@ class WordInfoPanel:
             for item in results:
                 tree.insert("", "end",
                             text=item.get('word', ''),
+                            tags=(WORD_ROW_TAG,),
                             values=(
                                 item.get('pinyin', ''),
                                 item.get('translation', ''),
@@ -724,9 +762,13 @@ class WordInfoPanel:
             tree.insert("", "end",
                         text="Nenhuma palavra relacionada",
                         values=("", "", "", ""))
+        self.related_editing.refresh()
 
     def _on_related_double_click(self, event) -> None:
         tree = event.widget
+        # A click on these columns edits the cell instead.
+        if self.related_editing.is_editable_cell(tree, event.x, event.y):
+            return
         sel = tree.selection()
         if not sel:
             return
