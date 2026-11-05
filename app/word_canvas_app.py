@@ -33,11 +33,11 @@ from top_bar import TopBar
 from user_config import UserConfig
 from viewport_scroller import ViewportScroller
 from webview_launcher import WebviewLauncher
-from word_edit_committer import WordEditCommitter
-from word_edits import PendingEdits
+from word_edit_committer import WordEditCommitter, build_payloads
+from word_edits import PendingEdits, WordEdit
 from word_enricher import WordEnricher
 from word_info_panel import WordInfoPanel
-from word_info_parser import apply_committed_edit, apply_word_info
+from word_info_parser import apply_committed_edit, apply_word_info, extract_tone_pair
 from word_progress import register_correct
 
 
@@ -838,7 +838,7 @@ class WordCanvasApp:
                 self._push_word_field(word_data, word, field, previous)
 
         self._record_word_change(word_id, field.value, field.visible, field.edited,
-                                 before_select=push_previous)
+                                 'tonePair', before_select=push_previous)
         word_data[field.value] = text
         word_data[field.edited] = True
         word_data[field.visible] = True  # a hidden edit would look like nothing happened
@@ -850,12 +850,28 @@ class WordCanvasApp:
                          field: EditableField, value: str) -> None:
         """Send a field to the word-api, then refresh the panel if it shows this
         word. Only then: a GET racing the PATCH could bring back the old value."""
+        body = build_payloads([WordEdit(word, field.value, '', value)])[word]
+
         def done(updated: Optional[Dict]) -> None:
-            if updated is not None and self._index_of(word_data) == self.selected_word_id:
+            word_id = self._index_of(word_data)
+            if updated is None or word_id is None:
+                return
+            if word_data['word'] == word and word_data[field.value] == value:
+                self._apply_new_tones(word_id, word_data, body, updated)
+            if word_id == self.selected_word_id:
                 self._reload_selected_word()
 
-        self.tasks.submit(
-            lambda: self.api.update_word(word, {field.value: value}), done)
+        self.tasks.submit(lambda: self.api.update_word(word, body), done)
+
+    def _apply_new_tones(self, word_id: int, word_data: Dict, sent: Dict,
+                         updated: Dict) -> None:
+        """Recolor the word with the tones the server derived from a new pinyin."""
+        tone_pair = extract_tone_pair(updated)
+        if 'tone_pair' not in sent or not tone_pair or tone_pair == word_data['tonePair']:
+            return
+        word_data['tonePair'] = tone_pair
+        self.renderer.redraw_word(word_id, word_data)
+        self._save_words()
 
     # --- Undo ---
 
