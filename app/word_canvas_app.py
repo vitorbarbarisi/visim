@@ -13,6 +13,7 @@ from app_identity import set_app_name
 from audio_service import AudioService
 from canvas_renderer import CanvasRenderer
 from character_tabs_panel import CharacterTabsPanel
+from confidence_loader import ConfidenceLoader
 from confidence_sync import ConfidenceSync
 from connection_monitor import CONNECTED, DISCONNECTED, ConnectionMonitor
 from csv_directory import CsvDirectoryNavigator
@@ -106,6 +107,9 @@ class WordCanvasApp:
                                      on_fetched=self._on_word_fetched)
         self.confidence = ConfidenceSync(self.api, self.tasks,
                                          on_synced=self._on_confidence_synced)
+        self.confidence_loader = ConfidenceLoader(
+            self.api.fetch_word_info, self.tasks,
+            on_loaded=self._on_confidence_loaded)
 
         self._server_valid = True
         # Whatever the panels show was fetched from a server that was down or
@@ -256,6 +260,7 @@ class WordCanvasApp:
             self._reload_on_connect = True
         elif state == CONNECTED:
             self.enricher.retry_now()
+            self.confidence_loader.retry_now()
             self.confidence.sync_pending(self.words_data)
             if self._reload_on_connect:
                 self._reload_on_connect = False
@@ -338,6 +343,7 @@ class WordCanvasApp:
 
     def _start_background_sync(self) -> None:
         self.enricher.start(self.words_data)
+        self.confidence_loader.start(self.words_data)
         self.confidence.sync_pending(self.words_data)
 
     def _load_words(self, path: str) -> None:
@@ -956,8 +962,18 @@ class WordCanvasApp:
         word_id = self._index_of(word_data)
         if word_id is None:
             return  # its file was closed; the next open sends the level again
+        word_data['confidenceLevel'] = level
+        self.renderer.redraw_word(word_id, word_data)
         self._save_words()
         self.word_panel.set_confidence(word_id, level)
+
+    def _on_confidence_loaded(self, word_data: Dict, level: int) -> None:
+        word_id = self._index_of(word_data)
+        if word_id is None:
+            return  # deleted, or its file was closed, while the fetch was in flight
+        word_data['confidenceLevel'] = level
+        self.renderer.redraw_word(word_id, word_data)
+        self._save_words()
 
 
 def main():

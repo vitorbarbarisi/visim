@@ -9,7 +9,7 @@ class CsvWordRepository:
         'word', 'size', 'position_x', 'position_y',
         'has_pinyin', 'has_translation',
         'pinyin', 'translation', 'tone_pair',
-        'correct_count', 'synced_confidence',
+        'correct_count', 'synced_confidence', 'confidence_level',
         'pinyin_edited', 'translation_edited',
     ]
 
@@ -47,6 +47,7 @@ class CsvWordRepository:
                     'tonePair': _to_str(row.get('tone_pair')),
                     'correctCount': _to_count(row.get('correct_count')),
                     'syncedConfidence': _to_count(row.get('synced_confidence')),
+                    'confidenceLevel': _to_count(row.get('confidence_level')),
                     'pinyinEdited': _to_bool(row.get('pinyin_edited')),
                     'translationEdited': _to_bool(row.get('translation_edited')),
                 })
@@ -72,6 +73,7 @@ class CsvWordRepository:
                     w.get('tonePair', ''),
                     w.get('correctCount', 0),
                     w.get('syncedConfidence', 0),
+                    w.get('confidenceLevel', 0),
                     str(w.get('pinyinEdited', False)).lower(),
                     str(w.get('translationEdited', False)).lower(),
                 ])

@@ -32,7 +32,8 @@ class CsvRepositoryTest(unittest.TestCase):
         self._write(LEGACY)
         repo = CsvWordRepository(self.path)
         words = repo.load()
-        words[0].update(hasPinyin=False, correctCount=13, syncedConfidence=2)
+        words[0].update(hasPinyin=False, correctCount=13, syncedConfidence=2,
+                        confidenceLevel=3)
         repo.save(words)
 
         word = repo.load()[0]
@@ -40,6 +41,7 @@ class CsvRepositoryTest(unittest.TestCase):
         self.assertTrue(word['hasTranslation'])
         self.assertEqual(word['correctCount'], 13)
         self.assertEqual(word['syncedConfidence'], 2)
+        self.assertEqual(word['confidenceLevel'], 3)
 
     def test_invalid_count_reads_as_zero(self):
         header = LEGACY.splitlines()[0] + ",correct_count,synced_confidence\n"

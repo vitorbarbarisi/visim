@@ -7,6 +7,8 @@ from chinese_utils import TONE_COLORS
 from word_progress import DOTS_PER_ROUND, dots
 
 ROUND_COLORS = {1: "#1D9E75", 2: "#185FA5"}
+MASTERED_LEVEL = 3
+BADGE_COLOR = "#1D9E75"
 EMPTY_DOT_COLOR = "#c8c8c8"
 
 
@@ -58,6 +60,7 @@ class CanvasRenderer:
             'translation_text_id': None,
             'translation_outline_ids': [],
             'progress_ids': [],
+            'badge_ids': [],
             'selection_rect_id': None,
             'data': word_data,
         })
@@ -71,6 +74,7 @@ class CanvasRenderer:
             self._draw_translation(word_id, x, y + size + 10,
                                    word_data['translation'], int(size * 0.5))
 
+        self._draw_badge(word_id, word_obj)
         if was_selected:
             self.select(word_id)
         self.update_scroll_region()
@@ -92,6 +96,7 @@ class CanvasRenderer:
             f"word_{word_id}_translation",
             f"word_{word_id}_translation_outline",
             f"word_{word_id}_progress",
+            f"word_{word_id}_badge",
         ):
             self.canvas.move(tag, dx, dy)
         # Keep per-character hit-test coordinates in sync with the visuals;
@@ -233,6 +238,7 @@ class CanvasRenderer:
             'translation_text_id': None,
             'translation_outline_ids': [],
             'progress_ids': [],
+            'badge_ids': [],
             'selection_rect_id': None,
             'data': word_data,
         }
@@ -242,6 +248,33 @@ class CanvasRenderer:
         if word_data.get('hasTranslation') and word_data.get('translation'):
             self._draw_translation(word_id, x, y + size + 10,
                                    word_data['translation'], int(size * 0.5))
+        self._draw_badge(word_id, self.word_objects[word_id])
+
+    def _draw_badge(self, word_id: int, word_obj: Dict) -> None:
+        """A small check at the top-right of the glyphs of a mastered word."""
+        word_obj['badge_ids'] = []
+        word_data = word_obj['data']
+        if word_data.get('confidenceLevel') != MASTERED_LEVEL:
+            return
+        boxes = [b for b in (self.canvas.bbox(t) for t in word_obj.get('text_ids') or []) if b]
+        if not boxes:
+            return
+        right = max(b[2] for b in boxes)
+        top = min(b[1] for b in boxes)
+        font = ("Arial", max(10, int(word_data['size'] * 0.3)), "bold")
+        tag = f"word_{word_id}_badge"
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                word_obj['badge_ids'].append(self.canvas.create_text(
+                    right + dx, top + dy, text="✓", font=font,
+                    fill="black", anchor="sw", tags=tag,
+                ))
+        word_obj['badge_ids'].append(self.canvas.create_text(
+            right, top, text="✓", font=font,
+            fill=BADGE_COLOR, anchor="sw", tags=tag,
+        ))
 
     def _draw_progress(self, word_id: int, word_obj: Dict) -> None:
         """The row of correct-answer dots under the selected word.
@@ -292,6 +325,7 @@ class CanvasRenderer:
             ids.append(word_obj['translation_text_id'])
         ids.extend(word_obj.get('translation_outline_ids', []) or [])
         ids.extend(word_obj.get('progress_ids', []) or [])
+        ids.extend(word_obj.get('badge_ids', []) or [])
 
         for tid in ids:
             try:

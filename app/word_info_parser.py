@@ -23,6 +23,17 @@ def apply_word_info(word_data: Dict, info: Optional[Dict]) -> None:
         word_data['translation'] = translation_value
     if tone_pair_value:
         word_data['tonePair'] = tone_pair_value
+    level = extract_confidence(info)
+    if level is not None:
+        word_data['confidenceLevel'] = level
+
+
+def extract_confidence(info: Optional[Dict]) -> Optional[int]:
+    """The word's confidence_level on the server, or None when it has none."""
+    try:
+        return int((info or {}).get('confidence_level'))
+    except (TypeError, ValueError):
+        return None
 
 
 def apply_committed_edit(word_data: Dict, changed: Dict) -> None:
@@ -40,6 +51,9 @@ def apply_committed_edit(word_data: Dict, changed: Dict) -> None:
     tone_pair_value = extract_tone_pair(changed)
     if tone_pair_value:
         word_data['tonePair'] = tone_pair_value
+    level = extract_confidence(changed)
+    if level is not None:
+        word_data['confidenceLevel'] = level
 
 
 def extract_pinyin(info: Optional[Dict]) -> Optional[str]:

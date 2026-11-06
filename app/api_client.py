@@ -34,7 +34,9 @@ class WordApiClient:
         url = f"{self.base_url}/word-api/{self._quote(word)}"
         print(f"Fetching word info for: {word} from {url}")
         try:
-            r = requests.get(url, timeout=self.timeout)
+            # count=false: visim only displays words, so its reads must not
+            # bump the server's `calls` counter.
+            r = requests.get(url, params={"count": "false"}, timeout=self.timeout)
             r.raise_for_status()
             return r.json()
         except requests.exceptions.HTTPError as e:

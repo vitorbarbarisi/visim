@@ -32,6 +32,16 @@ class ApplyWordInfoTest(unittest.TestCase):
         self.assertEqual(word['translation'], 'old')
         self.assertEqual(word['pinyin'], 'zhè yàng')
 
+    def test_takes_the_server_confidence_level(self):
+        word = _word()
+        apply_word_info(word, dict(INFO, confidence_level=3))
+        self.assertEqual(word['confidenceLevel'], 3)
+
+    def test_missing_confidence_keeps_the_saved_level(self):
+        word = _word(confidenceLevel=3)
+        apply_word_info(word, INFO)
+        self.assertEqual(word['confidenceLevel'], 3)
+
 
 class ApplyCommittedEditTest(unittest.TestCase):
     def test_overrides_an_earlier_hand_edit(self):
@@ -47,10 +57,10 @@ class ApplyCommittedEditTest(unittest.TestCase):
         self.assertEqual(word['translation'], 'old')
         self.assertTrue(word['translationEdited'])
 
-    def test_confidence_alone_changes_nothing_on_the_canvas(self):
+    def test_confidence_alone_only_sets_the_level(self):
         word = _word()
-        apply_committed_edit(word, {'confidence_level': 2})
-        self.assertEqual(word, _word())
+        apply_committed_edit(word, {'confidence_level': 3})
+        self.assertEqual(word, _word(confidenceLevel=3))
 
 
 if __name__ == '__main__':
