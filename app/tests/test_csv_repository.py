@@ -26,29 +26,49 @@ class CsvRepositoryTest(unittest.TestCase):
         self.assertTrue(word['hasPinyin'])
         self.assertTrue(word['hasTranslation'])
         self.assertEqual(word['correctCount'], 0)
-        self.assertEqual(word['syncedConfidence'], 0)
+        self.assertEqual(word['pendingCorrect'], 0)
+        self.assertFalse(word['seedCorrect'])
+
+    def test_per_file_count_is_marked_to_seed_the_server(self):
+        header = LEGACY.splitlines()[0] + ",correct_count,synced_confidence\n"
+        self._write(header + "這樣,56,152,778,false,true,,,,13,2\n"
+                             "好,56,152,778,false,true,,,,0,0\n")
+        words = CsvWordRepository(self.path).load()
+        self.assertEqual(words[0]['correctCount'], 13)
+        self.assertTrue(words[0]['seedCorrect'])
+        self.assertEqual(words[0]['pendingCorrect'], 0)
+        self.assertFalse(words[1]['seedCorrect'])
 
     def test_progress_and_flags_survive_a_round_trip(self):
         self._write(LEGACY)
         repo = CsvWordRepository(self.path)
         words = repo.load()
-        words[0].update(hasPinyin=False, correctCount=13, syncedConfidence=2,
-                        confidenceLevel=3)
+        words[0].update(hasPinyin=False, correctCount=13, pendingCorrect=2,
+                        seedCorrect=True, confidenceLevel=3)
         repo.save(words)
 
         word = repo.load()[0]
         self.assertFalse(word['hasPinyin'])
         self.assertTrue(word['hasTranslation'])
         self.assertEqual(word['correctCount'], 13)
-        self.assertEqual(word['syncedConfidence'], 2)
+        self.assertEqual(word['pendingCorrect'], 2)
+        self.assertTrue(word['seedCorrect'])
         self.assertEqual(word['confidenceLevel'], 3)
+
+    def test_saved_file_does_not_seed_again(self):
+        self._write(LEGACY)
+        repo = CsvWordRepository(self.path)
+        words = repo.load()
+        words[0].update(correctCount=13)
+        repo.save(words)
+        self.assertFalse(repo.load()[0]['seedCorrect'])
 
     def test_invalid_count_reads_as_zero(self):
         header = LEGACY.splitlines()[0] + ",correct_count,synced_confidence\n"
         self._write(header + "這樣,56,152,778,false,true,,,,abc,\n")
         word = CsvWordRepository(self.path).load()[0]
         self.assertEqual(word['correctCount'], 0)
-        self.assertEqual(word['syncedConfidence'], 0)
+        self.assertFalse(word['seedCorrect'])
         self.assertFalse(word['hasPinyin'])
 
     def test_save_accepts_a_word_without_progress_fields(self):

@@ -13,9 +13,8 @@ from app_identity import set_app_name
 from audio_service import AudioService
 from canvas_renderer import CanvasRenderer
 from character_tabs_panel import CharacterTabsPanel
-from confidence_loader import ConfidenceLoader
-from confidence_sync import ConfidenceSync
 from connection_monitor import CONNECTED, DISCONNECTED, ConnectionMonitor
+from correct_sync import CorrectSync
 from csv_directory import CsvDirectoryNavigator
 from csv_repository import CsvWordRepository
 from deepseek_client import DeepSeekClient
@@ -26,6 +25,7 @@ import focus_ring
 from menu_builder import MenuBuilder
 from new_csv_builder import build_word_rows, resolve_new_csv_path
 from new_file_dialog import NewFileDialog
+from progress_loader import ProgressLoader
 from scroll_utils import parse_scrollregion, view_bounds
 from sentence_feedback_panel import SentenceFeedbackPanel
 from server_field import ServerField
@@ -38,7 +38,8 @@ from word_edit_committer import WordEditCommitter, build_payloads
 from word_edits import PendingEdits, WordEdit
 from word_enricher import WordEnricher
 from word_info_panel import WordInfoPanel
-from word_info_parser import apply_committed_edit, apply_word_info, extract_tone_pair
+from word_info_parser import (apply_committed_edit, apply_progress, apply_word_info,
+                              extract_tone_pair)
 from word_progress import register_correct
 
 
@@ -105,11 +106,11 @@ class WordCanvasApp:
         self.enricher = WordEnricher(self.api.fetch_word_info, self.tasks,
                                      schedule=self.root.after,
                                      on_fetched=self._on_word_fetched)
-        self.confidence = ConfidenceSync(self.api, self.tasks,
-                                         on_synced=self._on_confidence_synced)
-        self.confidence_loader = ConfidenceLoader(
+        self.correct_sync = CorrectSync(self.api, self.tasks,
+                                        on_synced=self._on_correct_synced)
+        self.progress_loader = ProgressLoader(
             self.api.fetch_word_info, self.tasks,
-            on_loaded=self._on_confidence_loaded)
+            on_loaded=self._on_progress_loaded)
 
         self._server_valid = True
         # Whatever the panels show was fetched from a server that was down or
@@ -260,8 +261,8 @@ class WordCanvasApp:
             self._reload_on_connect = True
         elif state == CONNECTED:
             self.enricher.retry_now()
-            self.confidence_loader.retry_now()
-            self.confidence.sync_pending(self.words_data)
+            self.progress_loader.retry_now()
+            self.correct_sync.sync_pending(self.words_data)
             if self._reload_on_connect:
                 self._reload_on_connect = False
                 self._reload_selected_word()
@@ -343,8 +344,8 @@ class WordCanvasApp:
 
     def _start_background_sync(self) -> None:
         self.enricher.start(self.words_data)
-        self.confidence_loader.start(self.words_data)
-        self.confidence.sync_pending(self.words_data)
+        self.progress_loader.start(self.words_data)
+        self.correct_sync.sync_pending(self.words_data)
 
     def _load_words(self, path: str) -> None:
         self.current_csv_path = os.path.abspath(path)
@@ -689,7 +690,7 @@ class WordCanvasApp:
             'position': {'x': x, 'y': y},
             'hasPinyin': False, 'hasTranslation': False,
             'pinyin': '', 'translation': '', 'tonePair': '',
-            'correctCount': 0, 'syncedConfidence': 0,
+            'correctCount': 0, 'pendingCorrect': 0, 'seedCorrect': False,
             'pinyinEdited': False, 'translationEdited': False,
         }
         new_id = len(self.words_data)
@@ -795,7 +796,7 @@ class WordCanvasApp:
         quiz_state = self.word_panel.quiz_state(word_id)
         self._record_word_change(
             word_id, 'word', 'pinyin', 'translation', 'tonePair',
-            'hasPinyin', 'hasTranslation', 'correctCount', 'syncedConfidence',
+            'hasPinyin', 'hasTranslation', 'correctCount', 'pendingCorrect', 'seedCorrect',
             'pinyinEdited', 'translationEdited',
             before_select=lambda: self.word_panel.restore_quiz_state(word_id, quiz_state),
         )
@@ -807,8 +808,11 @@ class WordCanvasApp:
         # So was the progress: this is a new word to learn, shown in full.
         word_data['hasPinyin'] = True
         word_data['hasTranslation'] = True
+        # Answers not yet sent belonged to the old text, so they go too; the
+        # new word's own count comes with the fetch below.
         word_data['correctCount'] = 0
-        word_data['syncedConfidence'] = 0
+        word_data['pendingCorrect'] = 0
+        word_data['seedCorrect'] = False
         # Hand edits described the old text too: the server speaks for the new one.
         word_data['pinyinEdited'] = False
         word_data['translationEdited'] = False
@@ -956,24 +960,23 @@ class WordCanvasApp:
         register_correct(word_data)
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
-        self.confidence.sync_pending(self.words_data)
+        self.correct_sync.sync_pending(self.words_data)
 
-    def _on_confidence_synced(self, word_data: Dict, level: int) -> None:
+    def _on_correct_synced(self, word_data: Dict) -> None:
         word_id = self._index_of(word_data)
         if word_id is None:
-            return  # its file was closed; the next open sends the level again
-        word_data['confidenceLevel'] = level
+            return  # its file was closed; the next open sends what is left
         self.renderer.redraw_word(word_id, word_data)
         self._save_words()
-        self.word_panel.set_confidence(word_id, level)
+        self.word_panel.set_confidence(word_id, word_data.get('confidenceLevel', 0))
 
-    def _on_confidence_loaded(self, word_data: Dict, level: int) -> None:
+    def _on_progress_loaded(self, word_data: Dict, info: Dict) -> None:
         word_id = self._index_of(word_data)
         if word_id is None:
             return  # deleted, or its file was closed, while the fetch was in flight
-        word_data['confidenceLevel'] = level
-        self.renderer.redraw_word(word_id, word_data)
-        self._save_words()
+        if apply_progress(word_data, info):
+            self.renderer.redraw_word(word_id, word_data)
+            self._save_words()
 
 
 def main():

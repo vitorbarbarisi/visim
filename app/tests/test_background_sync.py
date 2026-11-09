@@ -1,6 +1,6 @@
 import unittest
 
-from confidence_sync import ConfidenceSync
+from correct_sync import CorrectSync
 from word_enricher import WordEnricher
 
 
@@ -25,7 +25,7 @@ class ManualTasks:
 def word(text='好', **fields):
     data = {'word': text, 'hasPinyin': True, 'hasTranslation': True,
             'pinyin': '', 'translation': '', 'tonePair': '',
-            'correctCount': 0, 'syncedConfidence': 0}
+            'correctCount': 0, 'pendingCorrect': 0}
     data.update(fields)
     return data
 
@@ -101,76 +101,128 @@ class WordEnricherTest(unittest.TestCase):
 
 
 class FakeApi:
-    def __init__(self, current=1, accept=True):
-        self.current = current
-        self.accept = accept
-        self.patches = []
+    """word-api stand-in that keeps one word's correct_count."""
+
+    def __init__(self, count=0, level=1, online=True):
+        self.count = count
+        self.level = level
+        self.online = online
+        self.posts = []
+        self.reads = 0
 
     def fetch_word_info(self, _word):
-        return None if self.current is None else {'confidence_level': self.current}
+        self.reads += 1
+        if not self.online:
+            return None
+        return {'correct_count': self.count, 'confidence_level': self.level}
 
-    def update_confidence(self, word, level):
-        self.patches.append((word, level))
-        return self.accept
+    def register_correct(self, word, amount):
+        if not self.online:
+            return None
+        self.posts.append((word, amount))
+        self.count += amount
+        self.level = max(self.level, 3 if self.count >= 20 else 2 if self.count >= 10 else 1)
+        return {'correct_count': self.count, 'confidence_level': self.level}
 
 
-class ConfidenceSyncTest(unittest.TestCase):
+class CorrectSyncTest(unittest.TestCase):
     def _sync(self, api):
         self.tasks = ManualTasks()
         self.synced = []
-        return ConfidenceSync(api, self.tasks,
-                              on_synced=lambda w, level: self.synced.append(level))
+        return CorrectSync(api, self.tasks, on_synced=self.synced.append)
 
-    def test_nothing_pending_below_ten(self):
-        api = FakeApi()
-        self._sync(api).sync_pending([word(correctCount=9)])
+    def test_nothing_pending_sends_nothing(self):
+        self._sync(FakeApi()).sync_pending([word(correctCount=5)])
         self.assertEqual(self.tasks.pending, [])
 
-    def test_sends_earned_level_once(self):
-        api = FakeApi()
+    def test_pending_answers_go_out_together_and_are_cleared(self):
+        api = FakeApi(count=8)
         sync = self._sync(api)
-        w = word(correctCount=10)
+        w = word(correctCount=10, pendingCorrect=2)
         sync.sync_pending([w])
         self.tasks.run_all()
-        sync.sync_pending([w])
-        self.tasks.run_all()
-        self.assertEqual(api.patches, [('好', 2)])
-        self.assertEqual(w['syncedConfidence'], 2)
-        self.assertEqual(self.synced, [2])
+        self.assertEqual(api.posts, [('好', 2)])
+        self.assertEqual(w['pendingCorrect'], 0)
+        self.assertEqual(w['correctCount'], 10)
+        self.assertEqual(w['confidenceLevel'], 2)
+        self.assertEqual(self.synced, [w])
 
-    def test_never_lowers_a_higher_level(self):
-        api = FakeApi(current=3)
+    def test_takes_answers_given_elsewhere_from_the_server(self):
+        api = FakeApi(count=15)
         sync = self._sync(api)
-        w = word(correctCount=10)
+        w = word(correctCount=3, pendingCorrect=1)
         sync.sync_pending([w])
         self.tasks.run_all()
-        self.assertEqual(api.patches, [])
-        self.assertEqual(w['syncedConfidence'], 2)
-        self.assertEqual(self.synced, [3])
+        self.assertEqual(w['correctCount'], 16)
 
     def test_failure_stays_pending_and_is_resent(self):
-        api = FakeApi(accept=False)
+        api = FakeApi(online=False)
         sync = self._sync(api)
-        w = word(correctCount=20)
+        w = word(correctCount=2, pendingCorrect=2)
         sync.sync_pending([w])
         self.tasks.run_all()
-        self.assertEqual(w['syncedConfidence'], 0)
+        self.assertEqual(w['pendingCorrect'], 2)
+        self.assertEqual(self.synced, [])
 
-        api.accept = True
+        api.online = True
         sync.sync_pending([w])
         self.tasks.run_all()
-        self.assertEqual(w['syncedConfidence'], 3)
-        self.assertEqual(api.patches, [('好', 3), ('好', 3)])
+        self.assertEqual(api.posts, [('好', 2)])
+        self.assertEqual(w['pendingCorrect'], 0)
 
-    def test_new_milestone_goes_out_after_the_one_in_flight(self):
+    def test_answer_given_while_in_flight_stays_pending(self):
         api = FakeApi()
         sync = self._sync(api)
-        w = word(correctCount=10)
+        w = word(correctCount=1, pendingCorrect=1)
         sync.sync_pending([w])
-        w['correctCount'] = 20
+        w['correctCount'], w['pendingCorrect'] = 2, 2
+        sync.sync_pending([w])
+        self.tasks.run_one()
+        self.assertEqual(w['pendingCorrect'], 1)
+        self.assertEqual(w['correctCount'], 2)
+        self.tasks.run_all()
+        self.assertEqual(api.posts, [('好', 1), ('好', 1)])
+        self.assertEqual(w['pendingCorrect'], 0)
+
+    def test_seed_sends_only_what_the_server_lacks(self):
+        api = FakeApi(count=4)
+        sync = self._sync(api)
+        w = word(correctCount=13, seedCorrect=True)
         sync.sync_pending([w])
         self.tasks.run_all()
-        self.assertEqual(w['syncedConfidence'], 3)
+        self.assertEqual(api.posts, [('好', 9)])
+        self.assertFalse(w['seedCorrect'])
+        self.assertEqual(w['correctCount'], 13)
+        self.assertEqual(w['confidenceLevel'], 2)
+
+    def test_seed_plus_answers_given_before_it_went_out(self):
+        api = FakeApi(count=4)
+        sync = self._sync(api)
+        w = word(correctCount=15, pendingCorrect=2, seedCorrect=True)
+        sync.sync_pending([w])
+        self.tasks.run_all()
+        self.assertEqual(api.posts, [('好', 11)])
+        self.assertEqual(w['correctCount'], 15)
+
+    def test_seed_sends_nothing_when_the_server_is_ahead(self):
+        api = FakeApi(count=30, level=3)
+        sync = self._sync(api)
+        w = word(correctCount=13, seedCorrect=True)
+        sync.sync_pending([w])
+        self.tasks.run_all()
+        self.assertEqual(api.posts, [])
+        self.assertFalse(w['seedCorrect'])
+        self.assertEqual(w['correctCount'], 30)
+        self.assertEqual(w['confidenceLevel'], 3)
+
+    def test_seed_waits_when_the_server_cannot_be_read(self):
+        api = FakeApi(online=False)
+        sync = self._sync(api)
+        w = word(correctCount=13, seedCorrect=True)
+        sync.sync_pending([w])
+        self.tasks.run_all()
+        self.assertTrue(w['seedCorrect'])
+        self.assertEqual(w['correctCount'], 13)
 
 
 if __name__ == '__main__':

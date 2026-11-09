@@ -1,19 +1,18 @@
-"""Read the server's confidence level of every word in the open file."""
+"""Read the server's progress of every word in the open file."""
 from typing import Callable, Dict, List, Optional, Set
 
-from word_info_parser import extract_confidence
 
-
-class ConfidenceLoader:
-    """Ask the word-api for each word's level, one word at a time.
+class ProgressLoader:
+    """Ask the word-api for each word, one word at a time.
 
     The reads go out with count=false, so they leave the server's `calls`
-    counter alone. Only a level that differs from the one already saved in the
-    word is reported. A word whose lookup failed is asked again on retry_now().
+    counter alone. Every answer is handed to on_loaded, which takes the
+    correct_count and confidence_level it carries. A word whose lookup failed
+    is asked again on retry_now().
     """
 
     def __init__(self, fetch: Callable[[str], Optional[Dict]], tasks,
-                 on_loaded: Callable[[Dict, int], None]):
+                 on_loaded: Callable[[Dict, Dict], None]):
         self._fetch = fetch
         self._tasks = tasks
         self._on_loaded = on_loaded
@@ -63,7 +62,5 @@ class ConfidenceLoader:
             return
         if info and word_data['word'] == word:
             self._answered.add(id(word_data))
-            level = extract_confidence(info)
-            if level is not None and level != word_data.get('confidenceLevel', 0):
-                self._on_loaded(word_data, level)
+            self._on_loaded(word_data, info)
         self._fetch_next(token)

@@ -1,6 +1,6 @@
 import unittest
 
-from word_progress import dots, register_correct, target_confidence
+from word_progress import apply_server_progress, dots, register_correct, seed_amount
 
 
 def word(count=0, has_pinyin=True, has_translation=True):
@@ -13,6 +13,7 @@ class RegisterCorrectTest(unittest.TestCase):
         w = word()
         register_correct(w)
         self.assertEqual(w['correctCount'], 1)
+        self.assertEqual(w['pendingCorrect'], 1)
         self.assertFalse(w['hasPinyin'])
         self.assertTrue(w['hasTranslation'])
 
@@ -41,10 +42,23 @@ class RegisterCorrectTest(unittest.TestCase):
         self.assertTrue(w['hasTranslation'])
 
 
-class TargetConfidenceTest(unittest.TestCase):
-    def test_limits(self):
-        for count, level in ((0, None), (9, None), (10, 2), (19, 2), (20, 3), (21, 3)):
-            self.assertEqual(target_confidence(count), level, count)
+class ApplyServerProgressTest(unittest.TestCase):
+    def test_takes_total_plus_pending_and_level(self):
+        w = dict(word(count=3), pendingCorrect=1, confidenceLevel=1)
+        self.assertTrue(apply_server_progress(w, 11, 2))
+        self.assertEqual(w['correctCount'], 12)
+        self.assertEqual(w['confidenceLevel'], 2)
+
+    def test_reports_no_change(self):
+        w = dict(word(count=5), confidenceLevel=1)
+        self.assertFalse(apply_server_progress(w, 5, 1))
+        self.assertFalse(apply_server_progress(w, None, None))
+
+
+class SeedAmountTest(unittest.TestCase):
+    def test_only_the_missing_part_and_never_negative(self):
+        self.assertEqual(seed_amount(13, 4), 9)
+        self.assertEqual(seed_amount(3, 4), 0)
 
 
 class DotsTest(unittest.TestCase):

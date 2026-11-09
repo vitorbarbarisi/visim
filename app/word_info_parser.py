@@ -1,6 +1,8 @@
 """Read canvas fields out of a word-api response."""
 from typing import Dict, List, Optional
 
+from word_progress import apply_server_progress
+
 
 def apply_word_info(word_data: Dict, info: Optional[Dict]) -> None:
     """Copy whatever the response has into the word, keeping the rest.
@@ -23,9 +25,21 @@ def apply_word_info(word_data: Dict, info: Optional[Dict]) -> None:
         word_data['translation'] = translation_value
     if tone_pair_value:
         word_data['tonePair'] = tone_pair_value
-    level = extract_confidence(info)
-    if level is not None:
-        word_data['confidenceLevel'] = level
+    apply_progress(word_data, info)
+
+
+def apply_progress(word_data: Dict, info: Optional[Dict]) -> bool:
+    """Take the response's correct_count and confidence_level; True if changed."""
+    return apply_server_progress(word_data, extract_correct_count(info),
+                                 extract_confidence(info))
+
+
+def extract_correct_count(info: Optional[Dict]) -> Optional[int]:
+    """The word's correct_count on the server, or None when it has none."""
+    try:
+        return max(0, int((info or {}).get('correct_count')))
+    except (TypeError, ValueError):
+        return None
 
 
 def extract_confidence(info: Optional[Dict]) -> Optional[int]:

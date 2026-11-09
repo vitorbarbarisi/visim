@@ -42,6 +42,21 @@ class ApplyWordInfoTest(unittest.TestCase):
         apply_word_info(word, INFO)
         self.assertEqual(word['confidenceLevel'], 3)
 
+    def test_correct_count_is_the_server_total_plus_what_is_pending(self):
+        word = _word(correctCount=3, pendingCorrect=2)
+        apply_word_info(word, dict(INFO, correct_count=12))
+        self.assertEqual(word['correctCount'], 14)
+
+    def test_missing_correct_count_keeps_the_saved_one(self):
+        word = _word(correctCount=7)
+        apply_word_info(word, INFO)
+        self.assertEqual(word['correctCount'], 7)
+
+    def test_count_waiting_to_seed_the_server_is_kept(self):
+        word = _word(correctCount=13, seedCorrect=True)
+        apply_word_info(word, dict(INFO, correct_count=2))
+        self.assertEqual(word['correctCount'], 13)
+
 
 class ApplyCommittedEditTest(unittest.TestCase):
     def test_overrides_an_earlier_hand_edit(self):

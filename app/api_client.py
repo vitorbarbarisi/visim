@@ -48,9 +48,20 @@ class WordApiClient:
             print(f"Error fetching data for word {word}: {e}")
             return None
 
-    def update_confidence(self, word: str, level: int) -> bool:
-        """True when the word-api accepted the new confidence level."""
-        return self.update_word(word, {"confidence_level": level}) is not None
+    def register_correct(self, word: str, amount: int = 1) -> Optional[Dict]:
+        """Add correct answers to the word; the updated word, or None on failure.
+
+        The server also raises confidence_level when the new total reaches a
+        milestone, so the response carries both.
+        """
+        url = f"{self.base_url}/word-api/{self._quote(word)}/correct"
+        try:
+            r = requests.post(url, json={"amount": amount}, timeout=self.timeout)
+            r.raise_for_status()
+            return r.json()
+        except (requests.exceptions.RequestException, ValueError) as e:
+            print(f"Error registering {amount} correct answer(s) for word {word}: {e}")
+            return None
 
     def update_word(self, word: str, fields: Dict) -> Optional[Dict]:
         """Change only the given fields; the updated word, or None on failure."""

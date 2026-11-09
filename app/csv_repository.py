@@ -9,7 +9,7 @@ class CsvWordRepository:
         'word', 'size', 'position_x', 'position_y',
         'has_pinyin', 'has_translation',
         'pinyin', 'translation', 'tone_pair',
-        'correct_count', 'synced_confidence', 'confidence_level',
+        'correct_count', 'pending_correct', 'seed_correct', 'confidence_level',
         'pinyin_edited', 'translation_edited',
     ]
 
@@ -22,7 +22,11 @@ class CsvWordRepository:
             reader = csv.DictReader(file)
             # A file saved before progress existed starts over with everything
             # visible, whatever its old per-word flags said.
-            legacy = 'correct_count' not in (reader.fieldnames or [])
+            fields = reader.fieldnames or []
+            legacy = 'correct_count' not in fields
+            # A file saved while counts were kept per file: its count still has
+            # to reach the word-api once (see CorrectSync).
+            per_file_count = not legacy and 'pending_correct' not in fields
             for row in reader:
                 word_raw = row.get('word')
                 if not word_raw or (isinstance(word_raw, str) and not word_raw.strip()):
@@ -46,7 +50,10 @@ class CsvWordRepository:
                     'translation': _to_str(row.get('translation')),
                     'tonePair': _to_str(row.get('tone_pair')),
                     'correctCount': _to_count(row.get('correct_count')),
-                    'syncedConfidence': _to_count(row.get('synced_confidence')),
+                    'pendingCorrect': _to_count(row.get('pending_correct')),
+                    'seedCorrect': (_to_count(row.get('correct_count')) > 0
+                                    if per_file_count
+                                    else _to_bool(row.get('seed_correct'))),
                     'confidenceLevel': _to_count(row.get('confidence_level')),
                     'pinyinEdited': _to_bool(row.get('pinyin_edited')),
                     'translationEdited': _to_bool(row.get('translation_edited')),
@@ -72,7 +79,8 @@ class CsvWordRepository:
                     w.get('translation', ''),
                     w.get('tonePair', ''),
                     w.get('correctCount', 0),
-                    w.get('syncedConfidence', 0),
+                    w.get('pendingCorrect', 0),
+                    str(w.get('seedCorrect', False)).lower(),
                     w.get('confidenceLevel', 0),
                     str(w.get('pinyinEdited', False)).lower(),
                     str(w.get('translationEdited', False)).lower(),
