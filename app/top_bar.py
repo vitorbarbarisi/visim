@@ -10,6 +10,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Callable, Optional
 
+from file_mastery import MASTERED_COLOR
+
 PREV_LABEL = "← Anterior"
 NEXT_LABEL = "Próximo →"
 # Matches SentenceFeedbackPanel's "Inserir ↵" button so the top and bottom bars
@@ -48,11 +50,18 @@ class TopBar:
         self.prev_button, prev_ring = self._make_button(PREV_LABEL, self._on_prev)
         prev_ring.grid(row=0, column=0)
 
+        # The name and its check sit in a frame of their own, centred in the
+        # stretching column; ttk.Label cannot colour part of its text.
+        title_box = ttk.Frame(self.frame)
+        title_box.grid(row=0, column=1, padx=8)
         self.title_var = tk.StringVar()
-        self.title_label = ttk.Label(self.frame, textvariable=self.title_var,
-                                     font=("Arial", 13, "bold"),
-                                     anchor="center")
-        self.title_label.grid(row=0, column=1, sticky=(tk.W, tk.E), padx=8)
+        self.title_label = ttk.Label(title_box, textvariable=self.title_var,
+                                     font=("Arial", 13, "bold"))
+        self.title_label.pack(side=tk.LEFT)
+        self.mastered_label = ttk.Label(title_box, text="",
+                                        font=("Arial", 13, "bold"),
+                                        foreground=MASTERED_COLOR)
+        self.mastered_label.pack(side=tk.LEFT, padx=(6, 0))
 
         self.next_button, next_ring = self._make_button(NEXT_LABEL, self._on_next)
         next_ring.grid(row=0, column=2)
@@ -105,6 +114,10 @@ class TopBar:
             self.title_var.set("")
             return
         self.title_var.set(os.path.splitext(os.path.basename(path))[0])
+
+    def set_mastered(self, mastered: bool) -> None:
+        """Green check after the name when every word of the file is mastered."""
+        self.mastered_label.configure(text="✓" if mastered else "")
 
     def focus_prev(self) -> None:
         self.prev_button.focus_set()

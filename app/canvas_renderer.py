@@ -4,11 +4,11 @@ from tkinter import font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from chinese_utils import TONE_COLORS
+from file_mastery import MASTERED_COLOR, is_mastered
 from word_progress import DOTS_PER_ROUND, dots
 
 ROUND_COLORS = {1: "#1D9E75", 2: "#185FA5"}
-MASTERED_LEVEL = 3
-BADGE_COLOR = "#1D9E75"
+BADGE_COLOR = MASTERED_COLOR
 EMPTY_DOT_COLOR = "#c8c8c8"
 
 
@@ -254,7 +254,7 @@ class CanvasRenderer:
         """A small check at the top-right of the glyphs of a mastered word."""
         word_obj['badge_ids'] = []
         word_data = word_obj['data']
-        if word_data.get('confidenceLevel') != MASTERED_LEVEL:
+        if not is_mastered(word_data):
             return
         boxes = [b for b in (self.canvas.bbox(t) for t in word_obj.get('text_ids') or []) if b]
         if not boxes:
