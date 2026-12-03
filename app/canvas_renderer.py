@@ -4,10 +4,10 @@ from tkinter import font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from chinese_utils import TONE_COLORS
-from file_mastery import MASTERED_COLOR, is_mastered
+from file_mastery import LEARNED_COLOR, MASTERED_COLOR, is_mastered
 from word_progress import DOTS_PER_ROUND, dots
 
-ROUND_COLORS = {1: "#1D9E75", 2: "#185FA5"}
+ROUND_COLORS = {1: "#1D9E75", 2: LEARNED_COLOR}
 BADGE_COLOR = MASTERED_COLOR
 EMPTY_DOT_COLOR = "#c8c8c8"
 

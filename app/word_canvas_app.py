@@ -21,7 +21,7 @@ from deepseek_client import DeepSeekClient
 from edit_history import EditHistory
 from env_loader import read_secret, read_ssl_verify
 from feedback_window import FeedbackWindow
-from file_mastery import all_mastered
+from file_mastery import file_status
 import focus_ring
 from menu_builder import MenuBuilder
 from new_csv_builder import build_word_rows, resolve_new_csv_path
@@ -370,11 +370,11 @@ class WordCanvasApp:
         except Exception as e:
             print(f"Error saving CSV: {str(e)}")
         # Every change to a word ends in a save, so this is the one place
-        # that keeps the header's check in step with the file.
+        # that keeps the header's icon in step with the file.
         self._refresh_file_mastery()
 
     def _refresh_file_mastery(self) -> None:
-        self.top_bar.set_mastered(all_mastered(self.words_data))
+        self.top_bar.set_status(file_status(self.words_data))
 
     # --- Canvas events ---
 
