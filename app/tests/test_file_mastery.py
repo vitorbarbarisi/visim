@@ -1,7 +1,7 @@
 import unittest
 
-from file_mastery import (FileStatus, all_mastered, answers_to_learned, file_status,
-                          is_mastered, next_pending)
+from file_mastery import (FileStatus, all_mastered, answers_to_next_level,
+                          file_status, is_mastered, next_lagging)
 
 
 class FileMasteryTest(unittest.TestCase):
@@ -37,40 +37,56 @@ class FileMasteryTest(unittest.TestCase):
     def test_status_of_an_empty_file(self):
         self.assertEqual(self._status(), FileStatus.EMPTY)
 
-    def test_answers_to_learned_is_for_the_furthest_pending_word(self):
+    def test_answers_to_next_level_is_for_the_furthest_pending_word(self):
         words = [{'confidenceLevel': 1, 'correctCount': 3},
                  {'confidenceLevel': 1, 'correctCount': 8},
                  {'correctCount': 0}]
-        self.assertEqual(answers_to_learned(words), 10)
+        self.assertEqual(answers_to_next_level(words), 10)
 
-    def test_answers_to_learned_ignores_words_at_two_or_three(self):
+    def test_pending_words_aim_at_level_two_even_beside_level_two_words(self):
         words = [{'confidenceLevel': 1, 'correctCount': 6},
-                 {'confidenceLevel': 2, 'correctCount': 0},
-                 {'confidenceLevel': 3, 'correctCount': 0}]
-        self.assertEqual(answers_to_learned(words), 4)
+                 {'confidenceLevel': 2, 'correctCount': 10},
+                 {'confidenceLevel': 3, 'correctCount': 20}]
+        self.assertEqual(answers_to_next_level(words), 4)
 
-    def test_answers_to_learned_never_goes_negative(self):
-        self.assertEqual(answers_to_learned([{'confidenceLevel': 1, 'correctCount': 12}]), 0)
-        self.assertEqual(answers_to_learned([{'confidenceLevel': 2}]), 0)
-        self.assertEqual(answers_to_learned([]), 0)
+    def test_with_none_pending_level_two_words_aim_at_level_three(self):
+        words = [{'confidenceLevel': 2, 'correctCount': 12},
+                 {'confidenceLevel': 2, 'correctCount': 17},
+                 {'confidenceLevel': 3, 'correctCount': 20}]
+        self.assertEqual(answers_to_next_level(words), 8)
 
-    def test_next_pending_goes_past_the_selected_word_and_wraps(self):
+    def test_answers_to_next_level_never_goes_negative(self):
+        self.assertEqual(answers_to_next_level([{'confidenceLevel': 1, 'correctCount': 12}]), 0)
+        self.assertEqual(answers_to_next_level([{'confidenceLevel': 2, 'correctCount': 23}]), 0)
+
+    def test_answers_to_next_level_with_nothing_lagging(self):
+        self.assertEqual(answers_to_next_level([{'confidenceLevel': 3}]), 0)
+        self.assertEqual(answers_to_next_level([]), 0)
+
+    def test_next_lagging_goes_past_the_selected_word_and_wraps(self):
         words = [{'confidenceLevel': 1}, {'confidenceLevel': 2},
                  {'confidenceLevel': 0}, {'confidenceLevel': 3}]
-        self.assertEqual(next_pending(words, 0), 2)
-        self.assertEqual(next_pending(words, 2), 0)
-        self.assertEqual(next_pending(words, 3), 0)
+        self.assertEqual(next_lagging(words, 0), 2)
+        self.assertEqual(next_lagging(words, 2), 0)
+        self.assertEqual(next_lagging(words, 3), 0)
 
-    def test_next_pending_without_a_selection_starts_at_the_top(self):
-        self.assertEqual(next_pending([{'confidenceLevel': 3}, {}], None), 1)
+    def test_next_lagging_moves_among_level_two_words_when_none_is_pending(self):
+        words = [{'confidenceLevel': 2}, {'confidenceLevel': 3},
+                 {'confidenceLevel': 2}, {'confidenceLevel': 3}]
+        self.assertEqual(next_lagging(words, 0), 2)
+        self.assertEqual(next_lagging(words, 2), 0)
+        self.assertEqual(next_lagging(words, 1), 2)
 
-    def test_next_pending_stays_on_the_only_pending_word(self):
-        self.assertEqual(next_pending([{'confidenceLevel': 1}, {'confidenceLevel': 2}], 0), 0)
+    def test_next_lagging_without_a_selection_starts_at_the_top(self):
+        self.assertEqual(next_lagging([{'confidenceLevel': 3}, {}], None), 1)
 
-    def test_next_pending_with_none_left(self):
-        self.assertIsNone(next_pending([{'confidenceLevel': 2}], 0))
-        self.assertIsNone(next_pending([], None))
+    def test_next_lagging_stays_on_the_only_lagging_word(self):
+        self.assertEqual(next_lagging([{'confidenceLevel': 1}, {'confidenceLevel': 2}], 0), 0)
+        self.assertEqual(next_lagging([{'confidenceLevel': 2}, {'confidenceLevel': 3}], 0), 0)
 
+    def test_next_lagging_with_nothing_lagging(self):
+        self.assertIsNone(next_lagging([{'confidenceLevel': 3}], 0))
+        self.assertIsNone(next_lagging([], None))
 
 if __name__ == "__main__":
     unittest.main()

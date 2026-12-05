@@ -8,8 +8,12 @@ from file_mastery import LEARNED_COLOR, MASTERED_COLOR, FileStatus
 SIZE = 16
 CIRCLE = (3, 3, 13, 13)
 IN_PROGRESS_COLOR = "#888780"
-# A step darker than the dashed outline: at this size the same grey washes out.
-REMAINING_COLOR = "#5F5E5A"
+# The count of answers left takes its icon's colour; a step darker than the
+# dashed outline, as at this size the same grey washes out.
+REMAINING_COLORS = {
+    FileStatus.IN_PROGRESS: "#5F5E5A",
+    FileStatus.LEARNED: LEARNED_COLOR,
+}
 REMAINING_FONT = ("Arial", 9)
 REMAINING_GAP = 2
 
@@ -17,8 +21,8 @@ REMAINING_GAP = 2
 class StatusIcon:
     """Draws one FileStatus; `background` makes the canvas blend into its bar.
 
-    While the file is in progress the icon also shows how many answers are
-    left, and the whole of it is clickable through `on_click`.
+    Until the file is mastered the icon also shows how many answers are left,
+    and the whole of it is clickable through `on_click`.
     """
 
     def __init__(self, parent, background: str,
@@ -40,21 +44,21 @@ class StatusIcon:
         painter = self._painters.get(status)
         if painter is not None:
             painter()
-        if status is FileStatus.IN_PROGRESS and remaining > 0:
-            self._draw_remaining(remaining)
-        self._clickable = (status is FileStatus.IN_PROGRESS
-                           and self._on_click is not None)
+        color = REMAINING_COLORS.get(status)
+        if color is not None and remaining > 0:
+            self._draw_remaining(remaining, color)
+        self._clickable = color is not None and self._on_click is not None
         self.widget.configure(cursor="hand2" if self._clickable else "")
 
     def _handle_click(self, _event) -> None:
         if self._clickable:
             self._on_click()
 
-    def _draw_remaining(self, remaining: int) -> None:
+    def _draw_remaining(self, remaining: int, color: str) -> None:
         text = str(remaining)
         width = tkfont.Font(font=REMAINING_FONT).measure(text)
         self.widget.create_text(SIZE + REMAINING_GAP - 3, SIZE / 2, text=text,
-                                font=REMAINING_FONT, fill=REMAINING_COLOR,
+                                font=REMAINING_FONT, fill=color,
                                 anchor="w")
         self.widget.configure(width=SIZE + REMAINING_GAP - 3 + width)
 
