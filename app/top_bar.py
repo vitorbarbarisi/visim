@@ -32,11 +32,13 @@ FOCUS_COLOR = "blue"
 class TopBar:
     def __init__(self, parent, on_prev: Callable[[], None],
                  on_next: Callable[[], None],
-                 build_trailing: Optional[Callable[[tk.Widget], tk.Widget]] = None):
+                 build_trailing: Optional[Callable[[tk.Widget], tk.Widget]] = None,
+                 on_status_click: Optional[Callable[[], None]] = None):
         self.frame = ttk.Frame(parent, relief="solid", borderwidth=1,
                                padding=(8, 6))
         self._on_prev = on_prev
         self._on_next = on_next
+        self._on_status_click = on_status_click
         self._build()
         if build_trailing is not None:
             self._add_trailing(build_trailing)
@@ -59,7 +61,8 @@ class TopBar:
         self.title_label = ttk.Label(title_box, textvariable=self.title_var,
                                      font=("Arial", 13, "bold"))
         self.title_label.pack(side=tk.LEFT)
-        self.status_icon = StatusIcon(title_box, background=self._idle_color)
+        self.status_icon = StatusIcon(title_box, background=self._idle_color,
+                                      on_click=self._on_status_click)
         self.status_icon.widget.pack(side=tk.LEFT, padx=(6, 0))
 
         self.next_button, next_ring = self._make_button(NEXT_LABEL, self._on_next)
@@ -114,9 +117,10 @@ class TopBar:
             return
         self.title_var.set(os.path.splitext(os.path.basename(path))[0])
 
-    def set_status(self, status: FileStatus) -> None:
-        """Icon after the name: how far the words of the file have come."""
-        self.status_icon.show(status)
+    def set_status(self, status: FileStatus, remaining: int = 0) -> None:
+        """Icon after the name: how far the words of the file have come, and
+        while some are below level 2, how many answers the furthest needs."""
+        self.status_icon.show(status, remaining)
 
     def focus_prev(self) -> None:
         self.prev_button.focus_set()

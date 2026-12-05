@@ -21,7 +21,7 @@ from deepseek_client import DeepSeekClient
 from edit_history import EditHistory
 from env_loader import read_secret, read_ssl_verify
 from feedback_window import FeedbackWindow
-from file_mastery import file_status
+from file_mastery import answers_to_learned, file_status, next_pending
 import focus_ring
 from menu_builder import MenuBuilder
 from new_csv_builder import build_word_rows, resolve_new_csv_path
@@ -152,7 +152,8 @@ class WordCanvasApp:
 
         self.top_bar = TopBar(self.root, on_prev=self._go_previous_file,
                               on_next=self._go_next_file,
-                              build_trailing=self._build_server_field)
+                              build_trailing=self._build_server_field,
+                              on_status_click=self._select_next_pending)
         self.top_bar.frame.grid(row=0, column=0, sticky=(tk.W, tk.E),
                                 padx=5, pady=(5, 0))
 
@@ -374,7 +375,8 @@ class WordCanvasApp:
         self._refresh_file_mastery()
 
     def _refresh_file_mastery(self) -> None:
-        self.top_bar.set_status(file_status(self.words_data))
+        self.top_bar.set_status(file_status(self.words_data),
+                                answers_to_learned(self.words_data))
 
     # --- Canvas events ---
 
@@ -656,6 +658,15 @@ class WordCanvasApp:
             self._clear_selection()
             return
         self._focus_word(0)
+        if self.selected_word_id is not None:
+            self.scroller.ensure_visible_soon(self.selected_word_id)
+
+    def _select_next_pending(self) -> None:
+        """Header icon click: on to the next word still below level 2."""
+        word_id = next_pending(self.words_data, self.selected_word_id)
+        if word_id is None:
+            return
+        self._focus_word(word_id)
         if self.selected_word_id is not None:
             self.scroller.ensure_visible_soon(self.selected_word_id)
 

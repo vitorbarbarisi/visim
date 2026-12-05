@@ -1,6 +1,7 @@
 import unittest
 
-from file_mastery import FileStatus, all_mastered, file_status, is_mastered
+from file_mastery import (FileStatus, all_mastered, answers_to_learned, file_status,
+                          is_mastered, next_pending)
 
 
 class FileMasteryTest(unittest.TestCase):
@@ -35,6 +36,40 @@ class FileMasteryTest(unittest.TestCase):
 
     def test_status_of_an_empty_file(self):
         self.assertEqual(self._status(), FileStatus.EMPTY)
+
+    def test_answers_to_learned_is_for_the_furthest_pending_word(self):
+        words = [{'confidenceLevel': 1, 'correctCount': 3},
+                 {'confidenceLevel': 1, 'correctCount': 8},
+                 {'correctCount': 0}]
+        self.assertEqual(answers_to_learned(words), 10)
+
+    def test_answers_to_learned_ignores_words_at_two_or_three(self):
+        words = [{'confidenceLevel': 1, 'correctCount': 6},
+                 {'confidenceLevel': 2, 'correctCount': 0},
+                 {'confidenceLevel': 3, 'correctCount': 0}]
+        self.assertEqual(answers_to_learned(words), 4)
+
+    def test_answers_to_learned_never_goes_negative(self):
+        self.assertEqual(answers_to_learned([{'confidenceLevel': 1, 'correctCount': 12}]), 0)
+        self.assertEqual(answers_to_learned([{'confidenceLevel': 2}]), 0)
+        self.assertEqual(answers_to_learned([]), 0)
+
+    def test_next_pending_goes_past_the_selected_word_and_wraps(self):
+        words = [{'confidenceLevel': 1}, {'confidenceLevel': 2},
+                 {'confidenceLevel': 0}, {'confidenceLevel': 3}]
+        self.assertEqual(next_pending(words, 0), 2)
+        self.assertEqual(next_pending(words, 2), 0)
+        self.assertEqual(next_pending(words, 3), 0)
+
+    def test_next_pending_without_a_selection_starts_at_the_top(self):
+        self.assertEqual(next_pending([{'confidenceLevel': 3}, {}], None), 1)
+
+    def test_next_pending_stays_on_the_only_pending_word(self):
+        self.assertEqual(next_pending([{'confidenceLevel': 1}, {'confidenceLevel': 2}], 0), 0)
+
+    def test_next_pending_with_none_left(self):
+        self.assertIsNone(next_pending([{'confidenceLevel': 2}], 0))
+        self.assertIsNone(next_pending([], None))
 
 
 if __name__ == "__main__":
