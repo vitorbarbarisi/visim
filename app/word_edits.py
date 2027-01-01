@@ -12,7 +12,7 @@ FIELD_LABELS = {
     CONFIDENCE: 'Confidence',
 }
 
-_CONFIDENCE_LEVELS = ('1', '2', '3')  # the range the word-api accepts
+_CONFIDENCE_LEVELS = ('1', '2', '3', '4')  # the range the word-api accepts
 
 
 @dataclass(frozen=True)

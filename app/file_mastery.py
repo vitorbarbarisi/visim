@@ -1,6 +1,6 @@
 """When a word, and a whole file, count as mastered.
 
-A word is mastered at confidence level 3 — the green check on the canvas. A
+A word is mastered from confidence level 3 up — the green check on the canvas. A
 file is mastered when every one of its words is, and learned when every word is
 at level 2 or above. A word whose level is not known yet (0) holds the file back
 like a level 1 does; an empty file has no status to show.
@@ -28,8 +28,12 @@ class FileStatus(Enum):
     MASTERED = "mastered"
 
 
+def _level(word_data: Dict) -> int:
+    return word_data.get('confidenceLevel') or 0
+
+
 def is_mastered(word_data: Dict) -> bool:
-    return word_data.get('confidenceLevel') == MASTERED_LEVEL
+    return _level(word_data) >= MASTERED_LEVEL
 
 
 def all_mastered(words: Iterable[Dict]) -> bool:
@@ -50,11 +54,11 @@ def file_status(words: Iterable[Dict]) -> FileStatus:
 
 def is_pending(word_data: Dict) -> bool:
     """Below level 2, or with a level the server has not told us yet."""
-    return word_data.get('confidenceLevel') not in (LEARNED_LEVEL, MASTERED_LEVEL)
+    return _level(word_data) < LEARNED_LEVEL
 
 
 def _is_learned(word_data: Dict) -> bool:
-    return word_data.get('confidenceLevel') == LEARNED_LEVEL
+    return _level(word_data) == LEARNED_LEVEL
 
 
 def _lagging_stage(words: Sequence[Dict]) -> Optional[Tuple[Callable[[Dict], bool], int]]:

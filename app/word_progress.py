@@ -2,8 +2,8 @@
 
 The count lives on the word-api (correct_count). A word keeps a local copy:
 the server total plus the answers not yet sent (pendingCorrect), so the dots
-move at once even offline. Raising confidence_level at 10 and 20 is the
-server's job.
+move at once even offline. Raising confidence_level at 10, 20 and
+51 is the server's job.
 """
 from typing import Dict, Optional, Tuple
 

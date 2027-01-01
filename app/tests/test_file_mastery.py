@@ -5,8 +5,9 @@ from file_mastery import (FileStatus, all_mastered, answers_to_next_level,
 
 
 class FileMasteryTest(unittest.TestCase):
-    def test_word_at_level_three_is_mastered(self):
+    def test_word_from_level_three_up_is_mastered(self):
         self.assertTrue(is_mastered({'confidenceLevel': 3}))
+        self.assertTrue(is_mastered({'confidenceLevel': 4}))
         self.assertFalse(is_mastered({'confidenceLevel': 2}))
         self.assertFalse(is_mastered({}))
 
@@ -24,6 +25,11 @@ class FileMasteryTest(unittest.TestCase):
 
     def test_status_is_mastered_when_every_word_is_at_three(self):
         self.assertEqual(self._status(3, 3), FileStatus.MASTERED)
+
+    def test_level_four_counts_as_mastered_not_pending(self):
+        self.assertEqual(self._status(3, 4), FileStatus.MASTERED)
+        self.assertEqual(self._status(2, 4), FileStatus.LEARNED)
+        self.assertIsNone(next_lagging([{'confidenceLevel': 4}], None))
 
     def test_status_is_learned_with_no_word_below_two(self):
         self.assertEqual(self._status(2, 3), FileStatus.LEARNED)

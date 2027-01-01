@@ -5,9 +5,9 @@ from word_edits import CONFIDENCE, PINYIN, TRANSLATION, PendingEdits, normalize_
 
 class NormalizeEditTest(unittest.TestCase):
     def test_confidence_accepts_only_the_api_range(self):
-        for text in ('1', '2', '3', ' 2 '):
+        for text in ('1', '2', '3', '4', ' 2 '):
             self.assertEqual(normalize_edit(CONFIDENCE, text), text.strip())
-        for text in ('0', '4', 'abc', '', '2.5'):
+        for text in ('0', '5', 'abc', '', '2.5'):
             self.assertIsNone(normalize_edit(CONFIDENCE, text), text)
 
     def test_text_fields_must_not_be_blank(self):
